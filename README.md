@@ -1,7 +1,20 @@
 # Latiddo · servidor
 
 El servidor de **Latiddo**, un robot de escritorio que conversa por voz. Corre en un ordenador de tu casa
-(Ubuntu o Linux Mint) y trae:
+(Ubuntu o Linux Mint) en lugar de la nube de xiaozhi.me:
+
+- **tú eliges el cerebro** (Claude, OpenAI, Gemini, DeepSeek…) con tu propia clave;
+- **la memoria se queda en tu casa** y, con la voz y el oído locales, lo que dices no sale de ella salvo hacia el
+  cerebro;
+- **todo en español**: la voz, el oído, el panel y las respuestas;
+- **no dependes del servicio de otro**: si xiaozhi.me cambia o cierra, tu robot sigue funcionando.
+
+> **TODO-PUBLICAR:** poner aquí la captura del panel (`docs/panel.png`), hecha en una instalación de prueba y sin
+> datos personales (ni claves, ni IP, ni nombres, ni emisoras propias).
+
+![El panel de Latiddo](docs/panel.png)
+
+Trae:
 
 - **el robot**: [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) con unos parches
   propios (`robot/parches/`), en español;
@@ -12,6 +25,23 @@ El servidor de **Latiddo**, un robot de escritorio que conversa por voz. Corre e
 
 Recién instalado, el robot **todavía no tiene cerebro**. Si le hablas, contesta «Todavía no tengo cerebro.
 Abre el panel de Latiddo para elegirlo.». Lo eliges en el panel (ver «Primer uso»).
+
+## Qué robot sirve
+
+**Cualquier dispositivo con el firmware oficial de xiaozhi** ([78/xiaozhi-esp32](https://github.com/78/xiaozhi-esp32))
+que se configure por wifi desde el navegador. No hace falta el firmware de Latiddo.
+
+Lo que hace falta es el campo **«URL OTA personalizada»** del portal wifi del robot. Según el código oficial:
+
+- existe desde la versión **1.6.2** (mayo de 2025);
+- la **2.4.0** lo escondía; volvió en la **2.4.2**;
+- en la **2.6.0** está en **Avanzado › OTA**.
+
+Recomendado: la última versión oficial. Este servidor está probado con la 2.6.0; con versiones anteriores a la 2.0
+no está probado.
+
+No sirven tal cual las placas que no tienen ese portal (las que solo tienen 4G o se configuran por Bluetooth): en
+ellas hay que compilar el firmware con tu dirección en `CONFIG_OTA_URL`.
 
 ## Requisitos
 
@@ -24,10 +54,15 @@ Abre el panel de Latiddo para elegirlo.». Lo eliges en el panel (ver «Primer u
 - Unos 2 GB libres en disco y 2 GB de RAM o más.
 - Libres los puertos 8000 (robot), 8001 (voz), 8003 (OTA) y 8090 (panel).
 - Internet durante la instalación, para descargar las imágenes, el modelo de Vosk y la voz.
+- **Reserva la IP del equipo en tu router** (DHCP estático o «reserva de dirección»). Si cambia, el robot no lo
+  encuentra.
+- **Procesador**: en equipos antiguos sin AVX2, Piper tarda 2-3 s por cada trozo de frase. Para saber si el tuyo
+  lo tiene: `grep -c avx2 /proc/cpuinfo` (0 = no lo tiene). Si no lo tiene, tus opciones son EdgeTTS (ver «La
+  voz») o un equipo más moderno.
 
 ## Instalación
 
-    git clone <este repositorio> latiddo
+    git clone TODO-PUBLICAR:url-del-repositorio latiddo
     cd latiddo
     bash setup.sh
 
@@ -44,20 +79,45 @@ Abre el panel de Latiddo para elegirlo.». Lo eliges en el panel (ver «Primer u
    porque compila un ffmpeg mínimo para comprobar emisoras.
 6. Prepara la voz.
 
-Al terminar muestra la dirección del panel, el usuario y la contraseña. **Apunta la contraseña**: no se guarda
-en ningún sitio. Para generar otra: `bash setup.sh --nueva-clave-panel`.
+Al terminar muestra la dirección del panel, el usuario, la contraseña y la **dirección OTA** del robot. **Apunta
+la contraseña**: no se guarda en ningún sitio. Para generar otra: `bash setup.sh --nueva-clave-panel`.
 
 Puedes repetir `bash setup.sh` cuando quieras. Nunca sobrescribe un `.env` o un `.config.yaml` que ya existan.
 Tus datos viven en `datos/` y `piper/voces/`; git no los sigue.
 
 ## Conectar el robot
 
-En la configuración wifi del dispositivo (firmware xiaozhi), pon como dirección OTA:
+Necesitas la dirección OTA que te mostró `setup.sh`:
 
     http://<IP de tu equipo>:8003/xiaozhi/ota/
 
-`setup.sh` te muestra al final la dirección exacta. El robot recibe de ahí el websocket
-`ws://<IP>:8000/xiaozhi/v1/`.
+**Con la barra final**: sin ella, el servidor contesta «no encontrado» (404).
+
+1. **Pon el robot en modo configuración wifi.** Si es nuevo o no encuentra su wifi, entra solo. Si no:
+   - **placas DIY** (por ejemplo, la de protoboard): pulsa **BOOT** mientras arranca, antes de que se conecte;
+   - **Waveshare**: en la mayoría, también **BOOT** al arrancar. En la ESP32-S3-LCD-0.85 y en la
+     ESP32-S3-Touch-LCD-1.54, **3 pulsaciones seguidas de PWR**;
+   - **otras placas**: mira su carpeta en `main/boards/` del firmware oficial.
+
+   El robot avisa con un sonido, crea una red wifi llamada `Xiaozhi-XXXX` y, si tiene pantalla, muestra esa red
+   y la dirección `http://192.168.4.1`.
+2. **Conéctate a esa red** con el móvil o el ordenador y abre `http://192.168.4.1`.
+3. **Pon la dirección OTA.** En la pestaña **Avanzado**, campo **URL OTA personalizada** (en la 2.6.0, dentro del
+   grupo **OTA**), escribe la dirección OTA y pulsa **Guardar**.
+4. **Vuelve a tu wifi.** En la pestaña **Configuración Wi-Fi**, elige tu red y pulsa **Conectar**. Al
+   conectarse, el robot sale del modo configuración y pregunta a tu servidor. **Guardar no reinicia el robot**:
+   si no pulsas Conectar, apágalo y vuelve a encenderlo. (En versiones anteriores a la 2.1.0, el robot se
+   reinicia solo después de conectar.)
+5. **Compruébalo**: háblale. Si todavía no has elegido cerebro, contesta «Todavía no tengo cerebro…».
+
+El robot y el equipo tienen que estar **en la misma red**. La mayoría de las placas solo usan wifi de 2,4 GHz.
+
+### Volver a la nube de xiaozhi.me
+
+Entra en el portal igual que antes, **vacía** el campo **URL OTA personalizada**, pulsa Guardar y conecta. Con
+el campo vacío, el firmware usa su dirección de fábrica (`https://api.tenclass.net/xiaozhi/ota/`).
+
+En las versiones 1.x el portal no deja el campo vacío: escribe esa dirección de fábrica.
 
 ## Primer uso: elegir el cerebro
 
@@ -68,16 +128,41 @@ Abre el panel en `http://<IP>:8090`. En la tarjeta **Cerebro**:
 3. pega tu clave de API;
 4. pulsa «Guardar y aplicar».
 
-El panel prueba la clave antes de guardarla. Al aplicar, reinicia el robot (tarda unos segundos), así que hazlo cuando no estés hablando con él.
+El panel prueba la clave antes de guardarla. Al aplicar, reinicia el robot (tarda unos segundos), así que hazlo
+cuando no estés hablando con él.
+
+Dónde crear la clave, en la web oficial de cada proveedor:
+
+| Proveedor | Clave |
+|---|---|
+| Anthropic (Claude) | <https://platform.claude.com/keys/api-keys> |
+| OpenAI | <https://platform.openai.com/api-keys> |
+| Google (Gemini) | <https://aistudio.google.com/apikey> |
+| DeepSeek | <https://platform.deepseek.com/api_keys> |
+| Groq | <https://console.groq.com/keys> |
+
+> **Coste:** cada frase envía unos **13.000 tokens**, porque incluye la descripción de las herramientas que manda
+> el firmware del robot. Revisa los precios de tu proveedor antes de elegir modelo.
 
 - **Claude, OpenAI, Gemini y DeepSeek**: de pago, con tu cuenta. Para conversar por voz conviene un modelo
   rápido (por ejemplo, Claude Haiku).
 - **Groq, plan gratis**:
   - **Para el oído**, recomendado y funciona hoy: elige Groq en la tarjeta **Oído**. Si Groq falla o se pasa
     del límite, esa frase la entiende Vosk en local.
-  - **Para el cerebro, hoy no cabe en el plan gratis.** Cada frase manda unos 13.000 tokens, porque incluye la
-    descripción de las herramientas que envía el firmware del dispositivo, y el plan gratis admite unos 8.000
-    por minuto. Será viable cuando el firmware recorte sus herramientas.
+  - **Para el cerebro, hoy no cabe en el plan gratis**: admite unos 8.000 tokens por minuto, menos de lo que
+    ocupa una sola frase. Será viable cuando el firmware recorte sus herramientas.
+
+## Qué sale de tu casa
+
+| Parte | Dónde se hace | Qué sale de tu casa |
+|---|---|---|
+| Cerebro | Siempre en el proveedor que elijas | Cada frase que dices (ya en texto), la conversación y la personalidad |
+| Oído | En tu equipo con Vosk (por defecto), o en Groq si lo eliges | Con Groq, el audio de cada frase |
+| Voz | En tu equipo con Piper (por defecto), o en Microsoft si eliges EdgeTTS | Con EdgeTTS, el texto de cada respuesta |
+| Memoria | En tu equipo (`datos/robot/`). Viene apagada | Nada más: el resumen lo hace el cerebro que ya elegiste. Solo sale a Mem0 si eliges el modo «Nube» |
+| Música | La emisora que tú pongas | La petición del audio a esa emisora |
+| Tiempo | Open-Meteo | El nombre de la ciudad, solo cuando preguntas por el tiempo |
+| Búsqueda web | Solo si pones una clave de Tavily o Firecrawl en el portal del robot | La búsqueda, que hace el propio robot, no este servidor |
 
 ## La voz
 
@@ -107,6 +192,36 @@ emisora rechazó la comprobación; puede que no suene en el robot».
 
 **Respeta las condiciones de la emisora**: algunas no permiten este uso o piden que se las cite.
 
+## Problemas frecuentes
+
+**El robot no se conecta.**
+
+- Mismo wifi: el robot y el equipo tienen que estar en la misma red, no en la de invitados.
+- La IP: comprueba la del equipo con `hostname -I` y que coincide con la de la dirección OTA. Si ha cambiado,
+  reserva la IP en el router (ver «Requisitos»).
+- La dirección OTA, con la barra final. Ábrela desde el navegador del móvil, en la misma red: si está bien,
+  contesta con un texto en chino que acaba en `ws://<IP>:8000/xiaozhi/v1/`. Si da 404, falta la barra.
+- El cortafuegos: los puertos **8000** y **8003** tienen que llegar desde tu red. Con ufw, ábrelos solo para
+  la red local, por ejemplo `sudo ufw allow from 192.168.0.0/16 to any port 8000,8003 proto tcp` (ajústalo a tu
+  red). Docker suele publicar sus puertos por delante de ufw, así que normalmente ufw no es el problema.
+
+**No te entiende bien.** En la tarjeta **Oído**, elige **Groq** (plan gratis, con tu clave). El audio de cada
+frase irá a Groq.
+
+**La voz tarda en salir.** En la tarjeta **Voz**, elige **EdgeTTS** (el texto irá a Microsoft), o usa un equipo
+con AVX2 (ver «Requisitos»).
+
+**Ver los registros:**
+
+    docker compose logs -f xiaozhi-esp32-server   # el robot
+    docker compose logs -f latiddo-panel          # el panel
+    docker compose logs --tail 50 piper-tts       # la voz
+
+**Deshacer un cambio.** En el panel, **Avanzado › Historial de cambios**: «Volver a esta versión» deshace ese
+guardado y los posteriores. Solo funciona con el robot libre (sin conversación y 60 s sin actividad).
+
+**He perdido la contraseña del panel.** `bash setup.sh --nueva-clave-panel`.
+
 ## Seguridad
 
 Antes de instalarlo, ten en cuenta esto:
@@ -132,6 +247,20 @@ Antes de instalarlo, ten en cuenta esto:
     docker compose restart xiaozhi-esp32-server   # reiniciar el robot
     bash setup.sh                             # tras actualizar el repositorio (git pull)
 
+## Desinstalar
+
+> **Esto borra tus claves de API, la memoria del robot, el historial de cambios y la contraseña del panel.** No
+> se puede deshacer. Antes, si quieres, devuelve el robot a la nube (ver «Volver a la nube de xiaozhi.me»).
+
+Desde la carpeta `latiddo`:
+
+    docker compose down
+    sudo rm -rf datos piper/voces .env
+
+Hace falta `sudo` porque el robot crea algunos archivos como root. Para liberar también el espacio de las
+imágenes, usa `docker compose down --rmi all` en lugar de `docker compose down`. Después ya puedes borrar la
+carpeta `latiddo`.
+
 ## Pruebas
 
     docker compose build latiddo-panel
@@ -156,6 +285,7 @@ Las pruebas no tocan nada de lo que está en marcha:
     robot/pruebas/         pruebas del lado del robot
     panel/                 el panel web (FastAPI) y sus pruebas
     herramientas/          voz 2 de Piper, comprobador de secretos y prueba de los detectores
+    docs/                  imágenes del README
     datos/, piper/voces/   tu instalación (no van al repositorio)
 
 ## Licencia

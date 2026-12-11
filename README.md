@@ -37,7 +37,7 @@ Lo que hace falta es el campo **«URL OTA personalizada»** del portal wifi del 
 - la **2.4.0** lo escondía; volvió en la **2.4.2**;
 - en la **2.6.0** está en **Avanzado › OTA**.
 
-Recomendado: la última versión oficial. Este servidor está probado con la 2.6.0; con versiones anteriores a la 2.0
+Recomendado: la última versión oficial. Este servidor está probado con un firmware basado en la 2.6.0; con versiones anteriores a la 2.0
 no está probado.
 
 No sirven tal cual las placas que no tienen ese portal (las que solo tienen 4G o se configuran por Bluetooth): en

@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "nota": "Catalogo de motores TTS que mantiene Latiddo. Es la LISTA BLANCA de motores y voces: el aplicador solo acepta motores con funcional=true y voces de su lista. Tamaños aproximados.",
+  "motores": [
+    {
+      "id": "piper",
+      "nombre": "Piper",
+      "tipo": "local",
+      "estado": "instalado",
+      "requisito": "CPU",
+      "tamano_mb": 1000,
+      "tamano_nota": "imagen piper-tts ~1 GB + 28-114 MB por voz",
+      "licencia": "GPL-3.0-or-later (piper1-gpl 1.3.0); cada voz tiene su licencia (MODEL_CARD)",
+      "modulo": "OpenAITTS",
+      "funcional": true,
+      "nota": "Todo en local: el texto no sale de casa. Contenedor piper-tts (API compatible OpenAI).",
+      "voces": [
+        {"id": "es_ES-davefx-medium", "nombre": "Davefx · España · media", "licencia": "CC0 (datos OHF-Voice/voice-datasets; modelo base rdh, CC0)"},
+        {"id": "es_ES-carlfm-x_low", "nombre": "Carlfm · España · muy baja (ligera)", "licencia": "Dominio público (datos carlfm01/my-speech-datasets; entrenada desde cero)"},
+        {"id": "es_ES-sharvard-medium", "nombre": "Sharvard · voz 1 · hombre", "licencia": "CC BY 3.0 (corpus Sharvard; pide atribución: ver «Acerca de»); modelo base hifi_tts_92, Hi-Fi TTS CC BY 4.0"},
+        {"id": "es_ES-sharvard-medium-voz2", "nombre": "Sharvard · voz 2 · mujer", "licencia": "CC BY 3.0, como la voz 1, MODIFICADA por Latiddo (hablante 1 fijo; ver «Acerca de»)",
+         "descargable": false, "nota": "Alias local de es_ES-sharvard-medium con el hablante 1 fijo (el robot no puede enviar speaker). No existe en internet: la crea herramientas/piper_voz2.sh."},
+        {"id": "es_ES-mls_10246-low", "nombre": "MLS 10246 · España · baja", "licencia": "Datos MLS (OpenSLR 94, CC BY 4.0) afinada sobre la voz Ryan (CC BY-NC-SA 4.0): solo uso no comercial"},
+        {"id": "es_ES-mls_9972-low", "nombre": "MLS 9972 · España · baja", "licencia": "Datos MLS (OpenSLR 94, CC BY 4.0) afinada sobre la voz Ryan (CC BY-NC-SA 4.0): solo uso no comercial"},
+        {"id": "es_MX-ald-medium", "nombre": "Ald · México · media", "licencia": "Unlicense (datos rmcpantoja/Ald_Mexican_Spanish_speech_dataset); modelo base rdh, CC0"}
+      ]
+    },
+    {
+      "id": "edge",
+      "nombre": "EdgeTTS (Microsoft)",
+      "tipo": "nube",
+      "estado": "nube",
+      "requisito": "—",
+      "tamano_mb": 0,
+      "tamano_nota": "nada que instalar (libreria edge-tts ya incluida en el servidor)",
+      "licencia": "Servicio de Microsoft vía endpoint NO oficial (libreria edge-tts, LGPL-3.0)",
+      "modulo": "EdgeTTS",
+      "funcional": true,
+      "privacidad": "Con EdgeTTS, todo lo que dice el robot se envía a servidores de Microsoft para convertirlo en voz. Usa un endpoint NO oficial (el del navegador Edge): puede dejar de funcionar o cambiar sin aviso, y entonces el robot se quedaría sin voz hasta volver a Piper.",
+      "nota": "Voces neuronales de alta calidad; necesita internet.",
+      "voces": [
+        {"id": "es-ES-XimenaNeural", "nombre": "Ximena · España · mujer"},
+        {"id": "es-ES-ElviraNeural", "nombre": "Elvira · España · mujer"},
+        {"id": "es-ES-AlvaroNeural", "nombre": "Álvaro · España · hombre"},
+        {"id": "es-MX-DaliaNeural", "nombre": "Dalia · México · mujer"},
+        {"id": "es-MX-JorgeNeural", "nombre": "Jorge · México · hombre"},
+        {"id": "es-AR-ElenaNeural", "nombre": "Elena · Argentina · mujer"},
+        {"id": "es-AR-TomasNeural", "nombre": "Tomás · Argentina · hombre"},
+        {"id": "es-US-PalomaNeural", "nombre": "Paloma · EE. UU. · mujer"},
+        {"id": "es-US-AlonsoNeural", "nombre": "Alonso · EE. UU. · hombre"}
+      ]
+    },
+    {
+      "id": "kokoro",
+      "nombre": "Kokoro",
+      "tipo": "local",
+      "estado": "instalable",
+      "requisito": "CPU",
+      "tamano_mb": 3000,
+      "tamano_nota": "modelo 82M (~330 MB) + imagen de servidor (~2-3 GB, aprox.)",
+      "licencia": "Apache-2.0",
+      "modulo": null,
+      "funcional": false,
+      "nota": "Se instalará al elegirlo (próxima pieza: docker pull + arranque + healthcheck).",
+      "voces": [
+        {"id": "ef_dora", "nombre": "Dora · español · mujer"},
+        {"id": "em_alex", "nombre": "Alex · español · hombre"},
+        {"id": "em_santa", "nombre": "Santa · español · hombre"}
+      ]
+    },
+    {
+      "id": "xtts",
+      "nombre": "XTTS v2 (Coqui)",
+      "tipo": "local",
+      "estado": "instalable",
+      "requisito": "GPU",
+      "tamano_mb": 6000,
+      "tamano_nota": "modelo ~1,8 GB + imagen con CUDA (~4-5 GB, aprox.)",
+      "licencia": "Coqui Public Model License (solo uso NO comercial)",
+      "modulo": null,
+      "funcional": false,
+      "nota": "Se instalará al elegirlo · pide GPU NVIDIA. Permite clonar una voz a partir de una muestra.",
+      "voces": [
+        {"id": "clonada", "nombre": "Voz clonada desde una muestra (multilingüe)"}
+      ]
+    }
+  ]
+}

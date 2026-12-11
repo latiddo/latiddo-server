@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "nota": "Catalogo de modelos LOCALES (motor Ollama) del Panel Latiddo. SOLO informativo: la instalacion no esta construida. IDs y tamanos de descarga comprobados en ollama.com/library el 10/12/2026 (cuantizacion por defecto). RAM minima = ESTIMACION del panel (descarga + ~1 GB de margen), no un dato de Ollama. Requisito minimo de CPU = criterio del PANEL (AVX2): Ollama no publica requisitos de CPU.",
+  "motor": {"id": "ollama", "nombre": "Ollama", "web": "https://ollama.com"},
+  "criterio": {
+    "cpu_minima": "AVX2",
+    "explicacion": "Sin GPU, el modelo corre en la CPU. El panel exige AVX2 (CPU de 2013 en adelante) para considerarlo usable al conversar; Ollama no publica un mínimo propio."
+  },
+  "modelos": [
+    {"id": "qwen2.5:0.5b", "nombre": "Qwen 2.5 · 0.5B", "descarga_mb": 398, "ram_min_gb": 1.5, "requisito": "AVX2", "gpu_recomendada": false,
+     "herramientas": true, "licencia": "Apache-2.0", "calidad": "Muy pequeño: respuestas pobres y herramientas poco fiables. Solo para pruebas."},
+    {"id": "qwen3:0.6b", "nombre": "Qwen 3 · 0.6B", "descarga_mb": 523, "ram_min_gb": 1.5, "requisito": "AVX2", "gpu_recomendada": false,
+     "herramientas": true, "licencia": "Apache-2.0", "calidad": "Muy pequeño; además «piensa» antes de responder (más espera). Solo para pruebas."},
+    {"id": "qwen2.5:1.5b", "nombre": "Qwen 2.5 · 1.5B", "descarga_mb": 986, "ram_min_gb": 2.0, "requisito": "AVX2", "gpu_recomendada": false,
+     "herramientas": true, "licencia": "Apache-2.0", "calidad": "Básico: charla sencilla; las herramientas (luces, tiempo…) fallan a menudo."},
+    {"id": "llama3.2:1b", "nombre": "Llama 3.2 · 1B", "descarga_mb": 1300, "ram_min_gb": 2.5, "requisito": "AVX2", "gpu_recomendada": false,
+     "herramientas": true, "licencia": "Llama 3.2 Community License", "calidad": "Básico; español correcto pero limitado."},
+    {"id": "qwen3:1.7b", "nombre": "Qwen 3 · 1.7B", "descarga_mb": 1400, "ram_min_gb": 2.5, "requisito": "AVX2", "gpu_recomendada": false,
+     "herramientas": true, "licencia": "Apache-2.0", "calidad": "Algo mejor que los de 1B; «piensa» antes de responder."},
+    {"id": "qwen2.5:3b", "nombre": "Qwen 2.5 · 3B", "descarga_mb": 1900, "ram_min_gb": 3.0, "requisito": "AVX2", "gpu_recomendada": false,
+     "herramientas": true, "licencia": "Qwen License (no Apache)", "calidad": "Aceptable para charla corta en español."},
+    {"id": "llama3.2:3b", "nombre": "Llama 3.2 · 3B", "descarga_mb": 2000, "ram_min_gb": 3.0, "requisito": "AVX2", "gpu_recomendada": false,
+     "herramientas": true, "licencia": "Llama 3.2 Community License", "calidad": "Aceptable; herramientas razonables para su tamaño."},
+    {"id": "qwen3:4b", "nombre": "Qwen 3 · 4B", "descarga_mb": 2500, "ram_min_gb": 3.5, "requisito": "AVX2", "gpu_recomendada": false,
+     "herramientas": true, "licencia": "Apache-2.0", "calidad": "Bueno para su tamaño; «piensa» antes de responder."},
+    {"id": "qwen2.5:7b", "nombre": "Qwen 2.5 · 7B", "descarga_mb": 4700, "ram_min_gb": 6.0, "requisito": "AVX2", "gpu_recomendada": true,
+     "herramientas": true, "licencia": "Apache-2.0", "calidad": "El de más calidad sin «pensar»; en CPU va lento para conversar."},
+    {"id": "qwen3:8b", "nombre": "Qwen 3 · 8B", "descarga_mb": 5200, "ram_min_gb": 6.5, "requisito": "AVX2", "gpu_recomendada": true,
+     "herramientas": true, "licencia": "Apache-2.0", "calidad": "Muy bueno; «piensa» antes de responder; en CPU va lento."}
+  ]
+}

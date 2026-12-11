@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Pruebas del lado del robot, en contenedores DESECHABLES con la imagen fijada en compose.yml. No tocan el robot.
+#   sin_cerebro  proveedor de una instalación nueva                     (--network none)
+#   limite       parche [limite] de openai.py (aviso ante un 429)       (--network none, proveedor simulado)
+#   oido         parche [oido] de asr/openai.py (idioma, tiempo máximo, caída a Vosk); necesita el modelo
+#                Vosk (datos/modelos/vosk, lo descarga setup.sh, u otra carpeta con VOSK_DIR=...)
+# Config: la plantilla rellenada con valores de prueba (nunca la de la instalación).
+# Uso: bash robot/pruebas/correr.sh
+set -u
+T=$(cd "$(dirname "$0")" && pwd); R=$(cd "$T/../.." && pwd)
+IMG=$(sed -n 's/^ *image: *\(ghcr\.io\/xinnan-tech\/[^ ]*\).*$/\1/p' "$R/compose.yml" | head -1)
+O=/opt/xiaozhi-esp32-server
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+python3 -I - "$R/robot/plantillas/config.yaml.plantilla" "$TMP/config.yaml" <<'PY'
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+t = t.replace("{{IP}}", "10.11.12.13").replace("{{TZ_OFFSET}}", "1").replace("{{PIPER_API_KEY}}", "prueba0piper0clave0de0ejemplo0000000")
+open(sys.argv[2], "w", encoding="utf-8").write(t)
+PY
+chmod 644 "$TMP/config.yaml"
+# originales de la imagen, para comparar con los parches
+docker run --rm --entrypoint cat "$IMG" $O/core/providers/llm/openai/openai.py > "$TMP/openai.orig.py"
+docker run --rm --entrypoint cat "$IMG" $O/core/providers/asr/openai.py > "$TMP/asr_openai.orig.py"
+mal=0
+correr() {  # nombre, argumentos de docker run…, script
+  local n=$1; shift
+  local rc=0
+  out=$(docker run --rm -w $O --entrypoint python "$@" 2>&1) || rc=1
+  out=$(echo "$out" | sed -E 's/\b(gsk_|sk-|xai-)[A-Za-z0-9_-]{6,}/\1<clave>/g')
+  echo "== $n: $(echo "$out" | tail -1)"; echo "$out" | grep -E '^ *FALLO' | head -5
+  # las trazas del servidor HTTP falso (respuestas que el parche ya no espera) son normales: solo si falla
+  [ $rc = 0 ] || { mal=1; echo "$out" | grep -A3 Traceback | tail -8; }
+}
+correr sin_cerebro --network none -v "$TMP/config.yaml:$O/data/.config.yaml:ro" \
+  -v "$R/robot/proveedores/sin_cerebro:$O/core/providers/llm/sin_cerebro:ro" -v "$T:/t:ro" "$IMG" -W ignore /t/prueba_sin_cerebro.py
+correr limite --network none -v "$TMP/config.yaml:$O/data/.config.yaml:ro" \
+  -v "$R/robot/parches/openai.py:/x/openai.py:ro" -v "$TMP/openai.orig.py:/x/openai.py.orig:ro" -v "$T:/t:ro" "$IMG" -W ignore /t/prueba_limite.py
+V=${VOSK_DIR:-$R/datos/modelos/vosk}
+if [ -d "$V/vosk-model-small-es-0.42" ]; then
+  correr oido --network none -v "$TMP/config.yaml:$O/data/.config.yaml:ro" -v "$V:$O/models/vosk:ro" -v "$R/panel/app/prueba_oido.wav:/frase.wav:ro" \
+    -v "$R/robot/parches/asr_openai.py:/parche.py:ro" -v "$TMP/asr_openai.orig.py:/orig.py:ro" -v "$T:/t:ro" "$IMG" -W ignore /t/prueba_oido.py
+else
+  echo "== oido: SALTADA (falta el modelo Vosk en $V; lo descarga setup.sh)"; mal=1
+fi
+exit $mal

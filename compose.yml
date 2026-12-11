@@ -1,0 +1,112 @@
+# Latiddo · servidor (robot + voz local + panel). Se arranca con setup.sh; después: docker compose ps / logs.
+#
+#  xiaozhi-esp32-server  El robot (xiaozhi-esp32-server, MIT, de xinnan-tech) con los parches de robot/parches.
+#                        Imagen fijada por digest. Su config vive en datos/robot/.config.yaml (lo crea setup.sh).
+#  piper-tts             Voz local (Piper, GPL-3.0, imagen de terceros sin modificar) en :8001.
+#  latiddo-panel         Panel web en la LAN (:8090). SIN socket de Docker: lee datos/robot en solo lectura.
+#  latiddo-aplicador     Interno (sin puertos). Único que escribe .config.yaml y que habla con Docker
+#                        (solo estado / reinicio / logs del robot).
+#
+# Las imágenes del panel se construyen en local (no se publican). Variables: .env (lo genera setup.sh).
+name: latiddo
+services:
+  xiaozhi-esp32-server:
+    image: ghcr.io/xinnan-tech/xiaozhi-esp32-server@sha256:cececd7752e00e044bf9f099751a140834053573bbe6dd55ecbcedcb20c19c25
+    container_name: xiaozhi-esp32-server
+    restart: unless-stopped
+    security_opt:
+      - seccomp:unconfined   # como en el compose de serie del robot
+    environment:
+      - TZ=${TZ:-Europe/Madrid}
+    ports:
+      - "8000:8000"   # websocket del dispositivo
+      - "8003:8003"   # OTA y visión
+    volumes:
+      - ./datos/robot:/opt/xiaozhi-esp32-server/data
+      - ./datos/modelos/vosk:/opt/xiaozhi-esp32-server/models/vosk:ro
+      - ./datos/robot/agent-base-prompt.txt:/opt/xiaozhi-esp32-server/agent-base-prompt.txt
+      # parches (setup.sh los copia de robot/parches a datos/robot; el panel lee algunos desde ahí)
+      - ./datos/robot/get_weather.py:/opt/xiaozhi-esp32-server/plugins_func/functions/get_weather.py
+      - ./datos/robot/musica_foco.py:/opt/xiaozhi-esp32-server/plugins_func/functions/musica_foco.py
+      - ./datos/robot/tts_base.py:/opt/xiaozhi-esp32-server/core/providers/tts/base.py
+      - ./datos/robot/mem_local_short.py:/opt/xiaozhi-esp32-server/core/providers/memory/mem_local_short/mem_local_short.py
+      - ./datos/robot/openai.py:/opt/xiaozhi-esp32-server/core/providers/llm/openai/openai.py
+      - ./datos/robot/plugin_executor.py:/opt/xiaozhi-esp32-server/core/providers/tools/server_plugins/plugin_executor.py
+      - ./datos/robot/asr_openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py
+      # proveedor «sin cerebro» (instalación nueva: contesta en voz que falta elegir cerebro)
+      - ./robot/proveedores/sin_cerebro:/opt/xiaozhi-esp32-server/core/providers/llm/sin_cerebro:ro
+
+  piper-tts:
+    image: kamilkrawiec/piper-openai-tts@sha256:f9d00223572bee9569fb90a327b98863263cdb09a8d2438048a9184ed3113637
+    container_name: piper-tts
+    restart: unless-stopped
+    ports:
+      - "8001:5000"   # el robot y el panel llegan por la IP del equipo: http://<IP>:8001/v1/audio/speech
+    environment:
+      API_KEY: ${PIPER_API_KEY:?falta PIPER_API_KEY en .env (sh setup.sh)}
+    volumes:
+      - ./piper/voces:/data
+
+  latiddo-panel:
+    build: ./panel
+    image: latiddo-panel:local
+    container_name: latiddo-panel
+    restart: unless-stopped
+    # .config.yaml es 640 (lleva claves): el panel (uid 10001) lo lee por el GRUPO del dueño.
+    group_add: ["${LATIDDO_GID:?falta en .env}"]
+    ports:
+      - "8090:8090"
+    environment:
+      - TZ=${TZ:-Europe/Madrid}
+      - LATIDDO_CONFIG=/srv/xiaozhi-data/.config.yaml
+      - LATIDDO_APLICADOR_URL=http://latiddo-aplicador:8091
+      - LATIDDO_USUARIO=${LATIDDO_USUARIO:?falta en .env}
+      - LATIDDO_CLAVE_HASH=${LATIDDO_CLAVE_HASH:?falta en .env}
+      - LATIDDO_TOKEN_APLICADOR=${LATIDDO_TOKEN_APLICADOR:?falta en .env}
+    volumes:
+      - ./datos/robot:/srv/xiaozhi-data:ro
+    networks: [lan, interna]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/salud', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  latiddo-aplicador:
+    build: ./panel
+    image: latiddo-panel:local
+    container_name: latiddo-aplicador
+    restart: unless-stopped
+    command: ["uvicorn", "app.aplicador:app", "--host", "0.0.0.0", "--port", "8091"]
+    user: "${LATIDDO_UID:?falta en .env}:${LATIDDO_GID:?falta en .env}"   # dueño de datos/robot
+    group_add: ["${DOCKER_GID:?falta en .env}"]                           # grupo docker del equipo
+    environment:
+      - TZ=${TZ:-Europe/Madrid}
+      - LATIDDO_DATA=/srv/xiaozhi-data
+      - LATIDDO_TOKEN_APLICADOR=${LATIDDO_TOKEN_APLICADOR:?falta en .env}
+    volumes:
+      - ./datos/robot:/srv/xiaozhi-data
+      # SEGURIDAD: el socket de Docker equivale a ser root en el equipo. El código (panel/app/aplicador.py)
+      # solo hace GET json / POST restart / GET logs del contenedor «xiaozhi-esp32-server».
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Solo para ver si existe /dev/nvidia* (detección de GPU); no abre ningún dispositivo.
+      - /dev:/host-dev:ro
+    networks: [interna]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/salud', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  lan: {}
+  interna:
+    internal: true

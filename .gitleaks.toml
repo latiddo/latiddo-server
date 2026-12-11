@@ -1,0 +1,45 @@
+# gitleaks: reglas de serie + reglas propias para los proveedores de Latiddo + excepciones CONCRETAS
+# (claves falsas de las pruebas; nunca carpetas enteras de código).
+#
+# Por qué reglas propias: las de serie (v8.30) solo reconocen Anthropic como «sk-ant-api03-…AA» o
+# «sk-ant-admin01-…AA» (Anthropic emite también otros formatos «sk-ant-…»), y Groq y Tavily no tienen regla:
+# solo los caza la regla genérica cuando la línea dice «key». herramientas/prueba_detectores.py lo comprueba.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "latiddo-anthropic"
+description = "Clave de Anthropic (cualquier formato sk-ant-…)"
+regex = '''(?:^|[^A-Za-z0-9_\-])(sk-ant-[A-Za-z0-9_\-]{32,})'''
+secretGroup = 1
+keywords = ["sk-ant-"]
+
+[[rules]]
+id = "latiddo-openai"
+description = "Clave de OpenAI (sk-proj-, sk-svcacct-, sk-admin-, sk-None- o clásica de 48)"
+regex = '''(?:^|[^A-Za-z0-9_\-])(sk-(?:(?:proj|svcacct|admin|None)-[A-Za-z0-9_\-]{40,}|[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}|[A-Za-z0-9]{48}))(?:[^A-Za-z0-9]|$)'''
+secretGroup = 1
+keywords = ["sk-"]
+
+[[rules]]
+id = "latiddo-groq"
+description = "Clave de Groq (gsk_…)"
+regex = '''(?:^|[^A-Za-z0-9_\-])(gsk_[A-Za-z0-9]{40,})'''
+secretGroup = 1
+keywords = ["gsk_"]
+
+[[rules]]
+id = "latiddo-tavily"
+description = "Clave de Tavily (tvly-…, tvly-dev-…, tvly-prod-…)"
+regex = '''(?:^|[^A-Za-z0-9_\-])(tvly-(?:dev-|prod-)?[A-Za-z0-9]{24,})'''
+secretGroup = 1
+keywords = ["tvly-"]
+
+[allowlist]
+description = "Claves FALSAS de las pruebas (las mismas que FALSAS en herramientas/comprobar_secretos.py)"
+regexes = [
+  # claves inventadas de las pruebas del panel y del robot (no funcionan en ningún proveedor)
+  '''gsk_(oido|cerebro|FALSA_prueba|prueba)[A-Za-z0-9_]*''',
+  '''sk-(ant-prueba|oaiprueba|prueba|otra)[A-Za-z0-9_-]*''',
+  '''prueba0piper0clave0de0ejemplo0+''',
+]

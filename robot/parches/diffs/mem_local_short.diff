@@ -1,0 +1,137 @@
+--- imagen:core/providers/memory/mem_local_short/mem_local_short.py
++++ robot/parches/mem_local_short.py
+@@ -1,3 +1,6 @@
++# [memfix] Parche del Panel Latiddo (10/12/2026) sobre core/providers/memory/mem_local_short/mem_local_short.py
++# Montado desde data/mem_local_short.py (docker-compose.yml). Original intacto en data/mem_local_short.py.orig.
++# Cambios marcados con [memfix]: prompt del resumen en espanol, sin temperature, carga desde cero por dispositivo.
+ from ..base import MemoryProviderBase, logger
+ import time
+ import json
+@@ -9,68 +12,38 @@
+ from core.utils.util import check_model_key
+ 
+ 
++# [memfix] Prompt del resumen en espanol (Panel Latiddo). Original en mem_local_short.py.orig
++# [memfix] 10/12/2026: el resumen NO registra idiomas (el robot responde siempre en espanol)
+ short_term_memory_prompt = """
+-# 时空记忆编织者
++# Memoria del usuario
+ 
+-## 核心使命
+-构建可生长的动态记忆网络，在有限空间内保留关键信息的同时，智能维护信息演变轨迹
+-根据对话记录，总结user的重要信息，以便在未来的对话中提供更个性化的服务
+-
+-## 记忆法则
+-### 1. 三维度记忆评估（每次更新必执行）
+-| 维度       | 评估标准                  | 权重分 |
+-|------------|---------------------------|--------|
+-| 时效性     | 信息新鲜度（按对话轮次） | 40%    |
+-| 情感强度   | 含💖标记/重复提及次数     | 35%    |
+-| 关联密度   | 与其他信息的连接数量      | 25%    |
+-
+-### 2. 动态更新机制
+-**名字变更处理示例：**
+-原始记忆："曾用名": ["张三"], "现用名": "张三丰"
+-触发条件：当检测到「我叫X」「称呼我Y」等命名信号时
+-操作流程：
+-1. 将旧名移入"曾用名"列表
+-2. 记录命名时间轴："2024-02-15 14:32:启用张三丰"
+-3. 在记忆立方追加：「从张三到张三丰的身份蜕变」
+-
+-### 3. 空间优化策略
+-- **信息压缩术**：用符号体系提升密度
+-  - ✅"张三丰[北/软工/🐱]"
+-  - ❌"北京软件工程师，养猫"
+-- **淘汰预警**：当总字数≥900时触发
+-  1. 删除权重分<60且3轮未提及的信息
+-  2. 合并相似条目（保留时间戳最近的）
++Eres el encargado de la memoria de un asistente de voz doméstico. Con la conversación y la memoria anterior (si la hay), escribe la memoria ACTUALIZADA del usuario para usarla en futuras conversaciones.
+ 
+-## 记忆结构
+-输出格式必须为可解析的json字符串，不需要解释、注释和说明，保存记忆时仅从对话提取信息，不要混入示例内容
++## Reglas
++- Guarda solo lo útil y duradero que el usuario haya dicho: su nombre y cómo quiere que le llamen, gustos, personas y mascotas cercanas, planes y fechas, cosas pendientes y cómo prefiere que le respondan (salvo el idioma).
++- Usa solo información de la conversación o de la memoria anterior. No inventes nada y no copies los ejemplos de este formato.
++- Si un dato cambia, quédate con el nuevo. Conserva lo importante de la memoria anterior y quita lo caducado o irrelevante.
++- No guardes contraseñas, claves, PIN ni datos bancarios.
++- NUNCA guardes nada sobre idiomas: ni qué lenguas habla o entiende el usuario, ni en qué idioma ha hablado, ni en qué idioma responde o debe responder el asistente. El asistente responde SIEMPRE en español y eso no es un dato de la memoria. Si la memoria anterior menciona idiomas, quítalo.
++- Sé breve: frases cortas, máximo unos 900 caracteres en total.
++- Escribe todo en español.
++
++## Formato
++Responde SOLO con un JSON válido, sin explicaciones ni comentarios, con esta estructura (deja vacío lo que no sepas):
+ ```json
+ {
+-  "时空档案": {
+-    "身份图谱": {
+-      "现用名": "",
+-      "特征标记": [] 
+-    },
+-    "记忆立方": [
+-      {
+-        "事件": "入职新公司",
+-        "时间戳": "2024-03-20",
+-        "情感值": 0.9,
+-        "关联项": ["下午茶"],
+-        "保鲜期": 30 
+-      }
+-    ]
+-  },
+-  "关系网络": {
+-    "高频话题": {"职场": 12},
+-    "暗线联系": [""]
++  "perfil": {
++    "nombre": "",
++    "como_llamarle": "",
++    "datos": []
+   },
+-  "待响应": {
+-    "紧急事项": ["需立即处理的任务"], 
+-    "潜在关怀": ["可主动提供的帮助"]
+-  },
+-  "高光语录": [
+-    "最打动人心的瞬间，强烈的情感表达，user的原话"
+-  ]
++  "gustos": [],
++  "personas": [],
++  "eventos": [
++    {"que": "", "cuando": ""}
++  ],
++  "pendientes": [],
++  "preferencias": []
+ }
+ ```
+ """
+@@ -116,6 +89,8 @@
+             self.short_memory = summary_memory
+             return
+ 
++        # [memfix] partir de vacio: si se borra .memory.yaml (Panel Latiddo), no se arrastra la memoria anterior en RAM
++        self.short_memory = ""
+         all_memory = {}
+         if os.path.exists(self.memory_path):
+             with open(self.memory_path, "r", encoding="utf-8") as f:
+@@ -166,12 +141,12 @@
+             elif msg.role == "assistant":
+                 msgStr += f"Assistant: {content}\n"
+         if self.short_memory and len(self.short_memory) > 0:
+-            msgStr += "历史记忆：\n"
++            msgStr += "Memoria anterior:\n"  # [memfix]
+             msgStr += self.short_memory
+ 
+         # 当前时间
+         time_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+-        msgStr += f"当前时间：{time_str}"
++        msgStr += f"\nFecha y hora actual: {time_str}"  # [memfix]
+ 
+         if self.save_to_file:
+             try:
+@@ -179,7 +154,7 @@
+                     short_term_memory_prompt,
+                     msgStr,
+                     max_tokens=2000,
+-                    temperature=0.2,
++                    # [memfix] sin temperature=0.2: Claude 5.5 la rechaza («temperature is deprecated»)
+                 )
+                 json_str = extract_json_data(result)
+                 json.loads(json_str)  # 检查json格式是否正确

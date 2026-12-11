@@ -1,0 +1,125 @@
+--- imagen:core/providers/llm/openai/openai.py
++++ robot/parches/openai.py
+@@ -1,3 +1,14 @@
++# [limite] Panel Latiddo 11/12/2026: aviso hablado cuando el proveedor devuelve 429 (límite de uso).
++#   - 429 de cupo DIARIO  -> el robot dice MENSAJE_LIMITE_DIA
++#   - 429 POR MINUTO      -> el robot dice MENSAJE_LIMITE_MINUTO
++#   - otro 429 o cualquier otro error -> como siempre (se propaga y el robot dice system_error_response)
++#   - un 429 se reintenta UNA vez como mucho, y solo si el proveedor pide esperar <= 10 s (el resto de
++#     errores conserva los reintentos de serie del SDK). El resumen de memoria (response_no_stream)
++#     nunca recibe el aviso: ahí el 429 se propaga como antes.
++# Original intacto al lado: openai.py.orig. Vuelta atrás: quitar el montaje en docker-compose.yml y recrear.
++import json
++import re
++
+ import httpx
+ import openai
+ from openai.types import CompletionUsage
+@@ -25,6 +36,46 @@
+ }
+ 
+ 
++MENSAJE_LIMITE_DIA = "He llegado al límite gratis de hoy, prueba más tarde."  # [limite]
++MENSAJE_LIMITE_MINUTO = "Espera un minuto y vuelve a preguntarme."  # [limite]
++ESPERA_MAX_REINTENTO_429 = 10  # [limite] segundos
++
++
++def _normalizar(texto: str) -> str:  # [limite]
++    return re.sub(r"[\s_\-]+", "", texto.lower())
++
++
++def tipo_limite(exc) -> str | None:  # [limite]
++    """'dia' | 'minuto' | None, a partir del texto del error 429 del proveedor."""
++    partes = [str(getattr(exc, "message", "") or "")]
++    try:
++        partes.append(json.dumps(getattr(exc, "body", None), ensure_ascii=False))
++    except (TypeError, ValueError):
++        pass
++    t = _normalizar(" ".join(partes))
++    # Groq «tokens per day (TPD)» / «requests per day (RPD)»; Gemini «...PerDay...»; OpenAI «per day»
++    if "perday" in t or "(tpd)" in t or "(rpd)" in t or "daily" in t:
++        return "dia"
++    # Groq «(TPM)/(RPM)»; OpenAI «per min»; Anthropic «per-minute»; Gemini «...PerMinute...»
++    if "permin" in t or "(tpm)" in t or "(rpm)" in t or "(itpm)" in t or "(otpm)" in t:
++        return "minuto"
++    return None
++
++
++class _ClienteLatiddo(openai.OpenAI):  # [limite]
++    """Igual que openai.OpenAI, pero un 429 solo se reintenta una vez y si la espera pedida es corta."""
++
++    def _should_retry(self, response: httpx.Response) -> bool:
++        if response.status_code == 429:
++            if response.headers.get("x-should-retry") == "false":
++                return False
++            if response.request is not None and response.request.headers.get("x-stainless-retry-count", "0") != "0":
++                return False
++            espera = self._parse_retry_after_header(response.headers)
++            return espera is None or espera <= ESPERA_MAX_REINTENTO_429
++        return super()._should_retry(response)
++
++
+ class LLMProvider(LLMProviderBase):
+     def __init__(self, config):
+         self.model_name = config.get("model_name")
+@@ -77,7 +128,7 @@
+         model_key_msg = check_model_key("LLM", self.api_key)
+         if model_key_msg:
+             logger.bind(tag=TAG).error(model_key_msg)
+-        self.client = openai.OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=custom_timeout)
++        self.client = _ClienteLatiddo(api_key=self.api_key, base_url=self.base_url, timeout=custom_timeout)  # [limite]
+ 
+     @staticmethod
+     def normalize_dialogue(dialogue):
+@@ -117,7 +168,19 @@
+             logger.bind(tag=TAG).info(f"为域名 {domain} 禁用思考模式，参数: {params}")
+             break
+ 
++    def _aviso_limite(self, exc):  # [limite]
++        tipo = tipo_limite(exc)
++        if tipo is None:
++            return None
++        logger.bind(tag=TAG).warning(f"[limite] el proveedor devolvió 429 ({'cupo diario' if tipo == 'dia' else 'por minuto'}): se avisa por voz")
++        return MENSAJE_LIMITE_DIA if tipo == "dia" else MENSAJE_LIMITE_MINUTO
++
++    def response_no_stream(self, system_prompt, user_prompt, **kwargs):  # [limite] sin aviso hablado
++        kwargs["_aviso_limite"] = False
++        return super().response_no_stream(system_prompt, user_prompt, **kwargs)
++
+     def response(self, session_id, dialogue, **kwargs):
++        hablar_limite = kwargs.pop("_aviso_limite", True)  # [limite]
+         dialogue = self.normalize_dialogue(dialogue)
+ 
+         request_params = {
+@@ -141,7 +204,14 @@
+         # 禁用思考模式
+         self._apply_thinking_disabled(request_params)
+ 
+-        responses = self.client.chat.completions.create(**request_params)
++        try:  # [limite]
++            responses = self.client.chat.completions.create(**request_params)
++        except openai.RateLimitError as exc:
++            aviso = self._aviso_limite(exc) if hablar_limite else None
++            if aviso is None:
++                raise
++            yield aviso
++            return
+ 
+         is_active = True
+         try:            
+@@ -187,7 +257,14 @@
+         # 禁用思考模式
+         self._apply_thinking_disabled(request_params)
+ 
+-        stream = self.client.chat.completions.create(**request_params)
++        try:  # [limite]
++            stream = self.client.chat.completions.create(**request_params)
++        except openai.RateLimitError as exc:
++            aviso = self._aviso_limite(exc)
++            if aviso is None:
++                raise
++            yield aviso, None
++            return
+ 
+         try:
+             for chunk in stream:

@@ -1,0 +1,14 @@
+--- imagen:core/providers/tools/server_plugins/plugin_executor.py
++++ robot/parches/plugin_executor.py
+@@ -100,7 +100,10 @@
+         tools = {}
+ 
+         # 获取必要的函数
+-        necessary_functions = ["handle_exit_intent", "get_lunar"]
++        # [recorte] Panel Latiddo 11/12/2026: sin funciones forzadas. get_lunar (calendario lunar chino) y
++        # handle_exit_intent (despedida; la cubre self.conversation.end del dispositivo + exit_commands) solo
++        # entran si estan en Intent.function_call.functions. Original: data/plugin_executor.py.orig
++        necessary_functions = []  # [recorte] antes: ["handle_exit_intent", "get_lunar"]
+ 
+         # 获取配置中的函数
+         config_functions = self.config["Intent"][

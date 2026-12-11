@@ -1,0 +1,339 @@
+--- imagen:core/providers/tts/base.py
++++ robot/parches/tts_base.py
+@@ -6,6 +6,13 @@
+ import asyncio
+ import threading
+ import traceback
++import time  # [focus]
++import select  # [focus]
++import shutil  # [focus]
++import subprocess  # [focus]
++
++import opuslib_next  # [focus]
++from opuslib_next import constants as opus_constants  # [focus]
+ 
+ from core.utils import p3
+ from datetime import datetime
+@@ -29,6 +36,16 @@
+ TAG = __name__
+ logger = setup_logging()
+ 
++# [focus] Musica de concentracion: radio en directo por la rama "stream:<url>" de ContentType.FILE.
++# La URL solo se acepta si esta en plugins.musica_foco.urls (lista blanca del .config.yaml).
++FOCUS_STREAM_PREFIX = "stream:"
++FOCUS_FRAME_MS = 60  # [focus] = AUDIO_FRAME_DURATION de sendAudioHandle (el robot espera tramas de 60 ms)
++FOCUS_BITRATE = 32000  # [focus] Opus propio para musica (el de voz es 24 kbps y SIGNAL_VOICE)
++FOCUS_ADELANTO_MAX = 1.0  # [focus] s que el productor puede ir por delante del tiempo real
++FOCUS_SIN_DATOS_MAX = 20.0  # [focus] s sin un solo byte de ffmpeg => se da por perdida la emisora
++FOCUS_MAX_MINUTOS_DEF = 30  # [focus] plugins.musica_foco.max_minutos por defecto
++FOCUS_ESPERA_SALIDA = 1.0  # [focus] s de gracia tras terminate antes del kill
++
+ 
+ class TTSProviderBase(ABC):
+     def __init__(self, config, delete_audio_file):
+@@ -392,7 +409,13 @@
+                 elif ContentType.FILE == message.content_type:
+                     self._process_remaining_text_stream(opus_handler=self.handle_opus)
+                     tts_file = message.content_file
+-                    if tts_file and os.path.exists(tts_file):
++                    # [focus] "stream:<url>": radio en directo; bloquea este hilo hasta que algo la pare,
++                    # asi el LAST del turno (y el "tts stop") llega cuando acaba la musica, como con play_music.
++                    if tts_file and tts_file.startswith(FOCUS_STREAM_PREFIX):
++                        self._process_live_stream(
++                            tts_file[len(FOCUS_STREAM_PREFIX):], callback=self.handle_opus
++                        )
++                    elif tts_file and os.path.exists(tts_file):
+                         self._process_audio_file_stream(
+                             tts_file, callback=self.handle_opus
+                         )
+@@ -503,6 +526,46 @@
+     _CLOSERS = '」』”》）"»“】〉］]'
+     _QUOTE_CHARS = "".join(ch for pair in _QUOTE_PAIRS for ch in pair)
+ 
++    # [ttsfix] Primer trozo: no cortar antes de este numero de caracteres.
++    _FIRST_SEGMENT_MIN_CHARS = 30
++    # [ttsfix] Signos finales que se conservan al limpiar cada trozo (entonacion).
++    _KEEP_END_PUNCT = "?!？！"
++
++    # [ttsfix] Portado del repo mas nuevo (+ punto y ":" ASCII):
++    # separadores dentro de un numero no son punto de corte: 7,7 / 1.280 / 15:30.
++    _NUMERIC_COMMAS = frozenset(",，.")
++    _NUMERIC_COLONS = frozenset("：:")
++
++    @classmethod
++    def _is_numeric_separator(cls, text: str, index: int) -> bool:
++        """Coma/punto/dos puntos entre digitos no es fin de frase.
++
++        Si el separador va justo tras un digito y aun no ha llegado el
++        siguiente caracter, tampoco se corta (streaming): se espera a ver
++        si sigue un digito.
++        """
++        if index <= 0 or not text[index - 1].isdigit():
++            return False
++        ch = text[index]
++        if ch not in cls._NUMERIC_COMMAS and ch not in cls._NUMERIC_COLONS:
++            return False
++        return index + 1 >= len(text) or text[index + 1].isdigit()
++
++    @classmethod
++    def _clean_segment(cls, raw: str) -> str:
++        """[ttsfix] Como get_string_no_punctuation_or_emoji, pero conserva
++        un ? o ! final para que el TTS entone pregunta/exclamacion."""
++        cleaned = textUtils.get_string_no_punctuation_or_emoji(raw)
++        if not cleaned or cleaned[-1] in cls._KEEP_END_PUNCT:
++            return cleaned
++        end = len(raw)
++        while end > 0 and textUtils.is_punctuation_or_emoji(raw[end - 1]):
++            end -= 1
++        for ch in raw[end:]:
++            if ch in cls._KEEP_END_PUNCT:
++                return cleaned + ch
++        return cleaned
++
+     @classmethod
+     def _quote_safe_cut(cls, text: str, pos: int, punctuations) -> int:
+         """避免在引号内切分（如 「わぁ！」って / “好！”他说）。
+@@ -514,7 +577,9 @@
+             # 全文不含引号/括号：不存在未闭合引号，右引号也无需携带，候选位置必然安全
+             return pos
+         candidates = [pos] + [
+-            i for i, ch in enumerate(text) if i > pos and ch in punctuations
++            i
++            for i, ch in enumerate(text)
++            if i > pos and ch in punctuations and not cls._is_numeric_separator(text, i)
+         ]
+         for candidate in candidates:
+             end = candidate + 1
+@@ -559,9 +624,15 @@
+         )
+ 
+         # 取每种标点最后出现位置的最早者作为切分点（与逐个 rfind 再取最小值等价）
++        # [ttsfix] primer trozo: ignorar signos antes de _FIRST_SEGMENT_MIN_CHARS
++        min_pos = self._FIRST_SEGMENT_MIN_CHARS - 1 if self.is_first_sentence else 0
+         last_seen = {}
+         for i, ch in enumerate(current_text):
+-            if ch in punctuations_to_use:
++            if (
++                i >= min_pos
++                and ch in punctuations_to_use
++                and not self._is_numeric_separator(current_text, i)
++            ):
+                 last_seen[ch] = i
+         last_punct_pos = min(last_seen.values(), default=-1)
+ 
+@@ -572,9 +643,7 @@
+             )
+         if cut_pos != -1:
+             segment_text_raw = current_text[: cut_pos + 1]
+-            segment_text = textUtils.get_string_no_punctuation_or_emoji(
+-                segment_text_raw
+-            )
++            segment_text = self._clean_segment(segment_text_raw)
+             self.processed_chars += len(segment_text_raw)  # 更新已处理字符位置
+ 
+             # 如果是第一句话，在找到第一个逗号后，将标志设置为False
+@@ -613,6 +682,195 @@
+         ):
+             os.remove(tts_file)
+ 
++    # [focus] ------------------------------------------------------------------------------------------
++    # Musica de concentracion. Probado antes en un prototipo (herramientas/musica-prototipo del panel):
++    #  - ffmpeg con -reconnect lee la emisora -> PCM mono s16le a conn.sample_rate -> tramas de 60 ms;
++    #  - Opus PROPIO (32 kbps, SIGNAL_MUSIC), independiente del codificador de voz (que guarda estado);
++    #  - ritmo por reloj: como mucho FOCUS_ADELANTO_MAX s por delante (la emisora llega a rafagas);
++    #  - la parada se comprueba EN CADA TRAMA (y cada 0,1 s mientras se esperan datos);
++    #  - al parar: primero se cierra nuestra tuberia (si no, ffmpeg bloqueado escribiendo no atiende
++    #    SIGTERM), luego terminate y kill de respaldo (en plena reconexion tampoco atiende SIGTERM).
++    def _focus_config(self):
++        """[focus] (lista blanca de URLs, duracion maxima en s) de plugins.musica_foco del config."""
++        cfg = (((self.conn.config or {}).get("plugins") or {}).get("musica_foco")) or {}
++        urls = [str(u).strip() for u in (cfg.get("urls") or []) if str(u).strip()]
++        try:
++            max_min = float(cfg.get("max_minutos", FOCUS_MAX_MINUTOS_DEF))
++        except (TypeError, ValueError):
++            max_min = FOCUS_MAX_MINUTOS_DEF
++        if not math.isfinite(max_min) or max_min <= 0:
++            max_min = FOCUS_MAX_MINUTOS_DEF
++        return urls, max_min * 60
++
++    def _process_live_stream(self, url: str, callback: Callable[[Any], Any]) -> str:
++        """[focus] Reproduce una emisora en directo hasta que algo la pare. Devuelve el motivo del fin:
++        url_no_permitida, sin_ffmpeg, ffmpeg_no_arranca, conexion_cerrada, abort, nueva_frase,
++        parar_musica, duracion_maxima, sin_datos, fin_stream o error:<tipo>."""
++        conn = self.conn
++        url = (url or "").strip()
++        urls, max_s = self._focus_config()
++        if url not in urls:
++            logger.bind(tag=TAG).warning(
++                f"[focus] URL fuera de la lista blanca (plugins.musica_foco.urls): {url!r}"
++            )
++            return "url_no_permitida"
++        ffmpeg = shutil.which("ffmpeg")
++        if not ffmpeg:
++            logger.bind(tag=TAG).error("[focus] ffmpeg no esta instalado")
++            return "sin_ffmpeg"
++
++        sid = conn.sentence_id
++        parar = threading.Event()
++        estado = {"parar": parar, "url": url, "sentence_id": sid, "inicio": time.time()}
++        conn.musica_foco = estado  # parar_musica: conn.musica_foco["parar"].set()
++
++        sr = int(conn.sample_rate)
++        muestras = sr * FOCUS_FRAME_MS // 1000
++        bytes_trama = muestras * 2
++        es_pcm = getattr(conn, "audio_format", "opus") == "pcm"
++        enc = None
++        if not es_pcm:
++            enc = opuslib_next.Encoder(sr, 1, opus_constants.APPLICATION_AUDIO)
++            enc.bitrate = FOCUS_BITRATE
++            enc.complexity = 10
++            enc.signal = opus_constants.SIGNAL_MUSIC
++
++        cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "warning",
++               "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1",
++               "-reconnect_delay_max", "5", "-rw_timeout", "10000000",
++               "-i", url, "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "pipe:1"]
++        try:
++            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
++                                    stderr=subprocess.PIPE)
++        except OSError as e:
++            logger.bind(tag=TAG).error(f"[focus] ffmpeg no arranca: {e}")
++            if getattr(conn, "musica_foco", None) is estado:
++                conn.musica_foco = None
++            return "ffmpeg_no_arranca"
++        cerrando = threading.Event()
++        hilo_err = threading.Thread(target=self._focus_leer_stderr, args=(proc, cerrando), daemon=True)
++        hilo_err.start()
++        logger.bind(tag=TAG).info(
++            f"[focus] musica: {url} · max {max_s / 60:g} min · {sr} Hz · "
++            f"{'PCM' if es_pcm else f'Opus {FOCUS_BITRATE // 1000} kbps'} · ffmpeg pid {proc.pid}"
++        )
++
++        t_ini = time.monotonic()
++
++        def motivo_parada():
++            if conn.stop_event.is_set():
++                return "conexion_cerrada"
++            if conn.client_abort:
++                return "abort"
++            if conn.sentence_id != sid:
++                return "nueva_frase"
++            if parar.is_set():
++                return "parar_musica"
++            if time.monotonic() - t_ini >= max_s:
++                return "duracion_maxima"
++            return None
++
++        motivo, n, t_ancla, reanclajes = None, 0, None, 0
++        ultimo_dato = t_ini
++        buf = bytearray()
++        fd = proc.stdout.fileno()
++        try:
++            while True:
++                motivo = motivo_parada()
++                if motivo:
++                    break
++                if len(buf) < bytes_trama:
++                    listo, _, _ = select.select([fd], [], [], 0.1)
++                    if not listo:
++                        if time.monotonic() - ultimo_dato > FOCUS_SIN_DATOS_MAX:
++                            motivo = "sin_datos"
++                            break
++                        continue
++                    trozo = os.read(fd, 16384)
++                    if not trozo:
++                        motivo = "fin_stream"
++                        break
++                    ultimo_dato = time.monotonic()
++                    buf += trozo
++                    continue
++                trama = bytes(buf[:bytes_trama])
++                del buf[:bytes_trama]
++                ahora = time.monotonic()
++                if t_ancla is None:
++                    t_ancla = ahora
++                debida = t_ancla + n * FOCUS_FRAME_MS / 1000
++                if ahora - debida > FOCUS_ADELANTO_MAX:  # venimos de un hueco (red): re-anclar el reloj
++                    t_ancla = ahora - n * FOCUS_FRAME_MS / 1000
++                    reanclajes += 1
++                    debida = ahora
++                espera = debida - ahora - FOCUS_ADELANTO_MAX
++                if espera > 0:
++                    time.sleep(espera)
++                    motivo = motivo_parada()
++                    if motivo:
++                        break
++                callback(trama if es_pcm else enc.encode(trama, muestras))
++                n += 1
++        except Exception as e:
++            motivo = f"error:{type(e).__name__}"
++            logger.bind(tag=TAG).error(f"[focus] error en la musica: {e}\n{traceback.format_exc()}")
++        finally:
++            cerrando.set()
++            rc, forma, vivo = self._focus_cerrar_ffmpeg(proc)
++            hilo_err.join(timeout=2)
++            if getattr(conn, "musica_foco", None) is estado:
++                conn.musica_foco = None
++            resumen = (f"[focus] fin de la musica: {motivo} · {n} tramas ({n * FOCUS_FRAME_MS / 1000:.1f} s de audio "
++                       f"en {time.monotonic() - t_ini:.1f} s) · reanclajes {reanclajes} · ffmpeg {forma}, rc={rc}")
++            if vivo:
++                logger.bind(tag=TAG).error(resumen + f" · ffmpeg SIGUE VIVO (pid {proc.pid})")
++            else:
++                logger.bind(tag=TAG).info(resumen)
++        return motivo
++
++    @staticmethod
++    def _focus_cerrar_ffmpeg(proc):
++        """[focus] Cierra ffmpeg: tuberia -> terminate -> kill. Devuelve (rc, forma, sigue_vivo)."""
++        try:
++            proc.stdout.close()
++        except Exception:
++            pass
++        forma = "ya_habia_terminado"
++        if proc.poll() is None:
++            forma = "terminate"
++            proc.terminate()
++            try:
++                proc.wait(timeout=FOCUS_ESPERA_SALIDA)
++            except subprocess.TimeoutExpired:
++                forma = "kill"
++                proc.kill()
++                try:
++                    proc.wait(timeout=5)
++                except subprocess.TimeoutExpired:
++                    pass
++        return proc.returncode, forma, proc.poll() is None
++
++    @staticmethod
++    def _focus_leer_stderr(proc, cerrando):
++        """[focus] Avisos de ffmpeg al log. Los del cierre normal ("Broken pipe" al cortarle la tuberia)
++        van como info; el resto (reconexiones, red) como warning."""
++        try:
++            for linea in proc.stderr:
++                texto = linea.decode(errors="replace").rstrip()
++                if not texto:
++                    continue
++                if cerrando.is_set() or "Broken pipe" in texto:
++                    logger.bind(tag=TAG).info(f"[focus] ffmpeg (cierre): {texto}")
++                else:
++                    logger.bind(tag=TAG).warning(f"[focus] ffmpeg: {texto}")
++        except Exception:
++            pass
++        finally:
++            try:
++                proc.stderr.close()
++            except Exception:
++                pass
++
+     def _process_before_stop_play_files(self):
+         for audio_datas, text in self.before_stop_play_files:
+             self.tts_audio_queue.put((SentenceType.MIDDLE, audio_datas, text, getattr(self, 'current_sentence_id', None)))
+@@ -630,7 +888,7 @@
+         full_text = "".join(self.tts_text_buff)
+         remaining_text = full_text[self.processed_chars :]
+         if remaining_text:
+-            segment_text = textUtils.get_string_no_punctuation_or_emoji(remaining_text)
++            segment_text = self._clean_segment(remaining_text)
+             if segment_text:
+                 self.to_tts_stream(segment_text, opus_handler=opus_handler)
+                 self.processed_chars += len(full_text)

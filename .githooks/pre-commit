@@ -1,0 +1,39 @@
+#!/bin/sh
+# Antes de cada commit, DOS detectores independientes; se ejecutan siempre los dos y basta con que UNO
+# encuentre algo para que no haya commit:
+#   1. gitleaks (reglas de serie + las propias de .gitleaks.toml)
+#   2. herramientas/comprobar_secretos.py (las claves REALES de esta instalación, letra a letra, y los
+#      formatos de clave de Anthropic, OpenAI, Groq y Tavily)
+# Se activa con:  git config core.hooksPath .githooks
+set -u
+R=$(git rev-parse --show-toplevel)
+GITLEAKS_IMG="ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"  # v8.30.1
+fallo=""
+
+echo "pre-commit 1/2 · gitleaks"
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --no-banner --config "$R/.gitleaks.toml" "$R" || fallo="$fallo gitleaks"
+elif command -v docker >/dev/null 2>&1; then
+  docker run --rm --network none -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$R:/repo" \
+    "$GITLEAKS_IMG" git --pre-commit --staged --redact --no-banner --config /repo/.gitleaks.toml /repo \
+    || fallo="$fallo gitleaks"
+else
+  echo "  no hay gitleaks (ni Docker para ejecutarlo). Instálalo antes de hacer commit." >&2
+  fallo="$fallo gitleaks(no-instalado)"
+fi
+
+echo "pre-commit 2/2 · comprobar_secretos"
+# Fuentes de secretos: las de la instalación (por defecto) o las de la config LOCAL de git (no se versiona):
+#   git config --add latiddo.fuente '/ruta/a/.config.yaml*'   ·   git config latiddo.publicos /ruta/config.yaml
+set -f
+F=$(git config --get-all latiddo.fuente || true)
+PUB=$(git config --get latiddo.publicos || true)
+set --
+[ -n "$F" ] && set -- --fuentes $F
+[ -n "$PUB" ] && set -- "$@" --publicos-de "$PUB"
+python3 "$R/herramientas/comprobar_secretos.py" --staged "$@" || fallo="$fallo comprobar_secretos"
+
+if [ -n "$fallo" ]; then
+  echo "pre-commit: commit BLOQUEADO por:$fallo" >&2
+  exit 1
+fi

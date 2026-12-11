@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "nota": "Catalogo de CEREBROS (LLM) del Panel Latiddo. Lista blanca: el panel solo edita selected_module.LLM y, del bloque del proveedor elegido, model_name y api_key. La URL es FIJA (no editable) para que una clave guardada nunca pueda enviarse a otro servidor. Modelos sugeridos comprobados en la documentacion oficial de cada proveedor el 10/12/2026 (Groq: 11/12/2026); la validacion real decide.",
+  "proveedores": [
+    {
+      "id": "claude",
+      "nombre": "Claude (Anthropic)",
+      "funcional": true,
+      "bloque": "ClaudeLLM",
+      "url": "https://api.anthropic.com/v1/",
+      "campo_url": "url",
+      "modelo_defecto": "claude-haiku-5-5",
+      "modelos": [
+        ["claude-haiku-5-5", "Haiku 5.5 — el más rápido y barato (recomendado para voz)"],
+        ["claude-sonnet-5-5", "Sonnet 5.5 — más capaz, algo más lento"],
+        ["claude-opus-5-5", "Opus 5.5 — el más capaz; siempre piensa antes: más espera"]
+      ],
+      "lista_modelos": {"url": "https://api.anthropic.com/v1/models?limit=1000", "auth": "anthropic"},
+      "extra_body": null,
+      "plantilla": null,
+      "nota": "Haiku 5.5 es el recomendado para conversar por voz."
+    },
+    {
+      "id": "openai",
+      "nombre": "OpenAI",
+      "funcional": true,
+      "bloque": "OpenAILLM",
+      "url": "https://api.openai.com/v1",
+      "campo_url": "url",
+      "modelo_defecto": "gpt-6.2-sol",
+      "modelos": [
+        ["gpt-6.2-sol", "GPT-6.2 Sol — equilibrio capacidad/coste"],
+        ["gpt-6.2-astra", "GPT-6.2 Astra — el más capaz (caro)"]
+      ],
+      "lista_modelos": {"url": "https://api.openai.com/v1/models", "auth": "bearer"},
+      "extra_body": null,
+      "plantilla": [
+        "  OpenAILLM:",
+        "    # Añadido por el Panel Latiddo (catálogo de proveedores): API de OpenAI",
+        "    type: openai",
+        "    model_name: \"\"",
+        "    url: https://api.openai.com/v1",
+        "    api_key: \"\""
+      ],
+      "nota": "gpt-6-luna y gpt-6.1-terra no admiten herramientas por la vía que usa el robot (Chat Completions); la prueba lo detectaría."
+    },
+    {
+      "id": "gemini",
+      "nombre": "Gemini (Google)",
+      "funcional": true,
+      "bloque": "GeminiOpenAILLM",
+      "url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+      "campo_url": "url",
+      "modelo_defecto": "gemini-3.5-flash-lite",
+      "modelos": [
+        ["gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite — estable, el más rápido"],
+        ["gemini-4-hydrogen", "Gemini 4 Hydrogen — más capaz, rápido"],
+        ["gemini-4-neon", "Gemini 4 Neon — de gama alta, respuesta rápida"]
+      ],
+      "lista_modelos": {"url": "https://generativelanguage.googleapis.com/v1beta/openai/models", "auth": "bearer"},
+      "extra_body": null,
+      "plantilla": [
+        "  GeminiOpenAILLM:",
+        "    # Añadido por el Panel Latiddo (catálogo de proveedores): Gemini por su API compatible con OpenAI",
+        "    type: openai",
+        "    model_name: \"\"",
+        "    url: https://generativelanguage.googleapis.com/v1beta/openai/",
+        "    api_key: \"\""
+      ],
+      "plan_gratis": true,
+      "aviso": "En el plan gratis, Google puede usar las conversaciones para mejorar sus productos.",
+      "nota": "Usa la API de Google compatible con OpenAI (Google la marca como beta). Los Gemini 3 y 4 siempre piensan antes de responder: algo más de espera."
+    },
+    {
+      "id": "deepseek",
+      "nombre": "DeepSeek",
+      "funcional": true,
+      "bloque": "DeepSeekLLM",
+      "url": "https://api.deepseek.com",
+      "campo_url": "url",
+      "modelo_defecto": "deepseek-flash",
+      "modelos": [
+        ["deepseek-flash", "DeepSeek Flash — el rápido"],
+        ["deepseek-v4-pro", "DeepSeek V4 Pro — más capaz"]
+      ],
+      "lista_modelos": {"url": "https://api.deepseek.com/models", "auth": "bearer"},
+      "extra_body": {"thinking": {"type": "disabled"}},
+      "plantilla": null,
+      "nota": "Empresa china: según su política de privacidad, los datos se procesan y guardan en China. El robot le desactiva el modo «pensar» (igual hace la prueba)."
+    },
+    {
+      "id": "groq",
+      "nombre": "Groq",
+      "funcional": true,
+      "bloque": "GroqLLM",
+      "url": "https://api.groq.com/openai/v1",
+      "campo_url": "url",
+      "modelo_defecto": "llama-3.3-70b-versatile",
+      "modelos": [
+        ["llama-3.3-70b-versatile", "Llama 3.3 70B — multilingüe, responde sin pensar antes (recomendado)"],
+        ["openai/gpt-oss-120b", "GPT-OSS 120B — más capaz; piensa un poco antes de responder"]
+      ],
+      "lista_modelos": {"url": "https://api.groq.com/openai/v1/models", "auth": "bearer"},
+      "extra_body": null,
+      "plantilla": [
+        "  GroqLLM:",
+        "    # Añadido por el Panel Latiddo (catálogo de proveedores): Groq por su API compatible con OpenAI",
+        "    type: openai",
+        "    model_name: \"\"",
+        "    url: https://api.groq.com/openai/v1",
+        "    api_key: \"\""
+      ],
+      "plan_gratis": true,
+      "aviso": "Plan gratis con límite diario; si se supera, el robot no podrá responder hasta el día siguiente.",
+      "prueba_herramienta": true,
+      "nota": "Empresa de EE. UU. Según su documentación no guarda las conversaciones (solo hasta 30 días si hay errores o sospecha de abuso). Cada frase del robot le envía unos 9.000 tokens: la prueba comprueba que caben en el límite por minuto de tu cuenta."
+    },
+    {
+      "id": "local",
+      "nombre": "Local (Qwen / Ollama)",
+      "funcional": false,
+      "nota": "Fase de desarrollo: lento sin GPU/AVX2 en este servidor. No disponible."
+    }
+  ]
+}

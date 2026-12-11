@@ -1,0 +1,19 @@
+# Secretos y datos de cada instalación: NUNCA al repositorio
+.env
+.env.*
+!.env.ejemplo
+datos/
+*.config.yaml*
+!robot/plantillas/config.yaml.plantilla
+*.bak*
+.memory.yaml
+.wakeup_words.yaml
+piper/voces/
+models/
+*.onnx
+*.onnx.json
+*.zip
+*.log
+instantaneas/
+__pycache__/
+*.pyc

@@ -1,0 +1,35 @@
+# Parches del robot
+
+El robot es [xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) (MIT, de xinnan-tech).
+Se usa su imagen **sin modificar** y **fijada por digest** (ver `compose.yml`). Estos archivos sustituyen a
+algunos de los suyos dentro del contenedor, montados uno a uno. Licencia de esta carpeta: MIT (`LICENSE`).
+
+`setup.sh` copia esta carpeta y `robot/plugins/` a `datos/robot/`, y `compose.yml` monta cada archivo desde allí
+(el panel lee algunos para comprobar que el robot los tiene). Tras actualizar el repositorio, vuelve a ejecutar
+`bash setup.sh`: solo copia lo que haya cambiado.
+
+| Archivo | Sustituye a (dentro de la imagen) | Marca | Qué cambia |
+|---|---|---|---|
+| `asr_openai.py` | `core/providers/asr/openai.py` | `[oido]` | Oído en la nube (Groq, OpenAI): idioma fijo, tiempo máximo (8 s por defecto, `tiempo_maximo_s` entre 2 y 30) y, si la nube falla, esa misma frase la transcribe Vosk en local (`caida_vosk`). |
+| `openai.py` | `core/providers/llm/openai/openai.py` | `[limite]` | Si el cerebro responde 429 (límite de uso), el robot lo dice en voz en vez de quedarse callado. |
+| `plugin_executor.py` | `core/providers/tools/server_plugins/plugin_executor.py` | `[recorte]` | Sin funciones forzadas (calendario lunar y salida por intención): menos texto en cada petición al cerebro. |
+| `tts_base.py` | `core/providers/tts/base.py` | `[focus]` | Reproduce una emisora continua (`stream:<url>`) para la música de concentración, solo si la URL está en la lista blanca del config. |
+| `mem_local_short.py` | `core/providers/memory/mem_local_short/mem_local_short.py` | `[memfix]` | Memoria local corta: resumen en español, sin `temperature` y carga desde cero por dispositivo. |
+| `get_weather.py` | `plugins_func/functions/get_weather.py` | — | El tiempo con Open-Meteo (sin clave), en español. |
+
+Fuera de esta carpeta, y con la licencia del resto del repositorio:
+
+- `robot/plugins/musica_foco.py` (plugin nuevo, `plugins_func/functions/musica_foco.py`): música de concentración.
+- `robot/proveedores/sin_cerebro/` (proveedor nuevo, `core/providers/llm/sin_cerebro`): instalación sin cerebro elegido.
+
+## Diferencias con el original
+
+`diffs/` tiene, para cada parche salvo `get_weather.py` (reescrito entero), la diferencia con el archivo
+original de la imagen fijada (generada al exportar). Para regenerar una a mano:
+
+    IMG=$(sed -n 's/^ *image: *\(ghcr\.io\/xinnan-tech\/[^ ]*\).*$/\1/p' compose.yml)
+    docker run --rm --entrypoint cat "$IMG" /opt/xiaozhi-esp32-server/core/providers/asr/openai.py | diff -u - robot/parches/asr_openai.py
+
+## Pruebas
+
+    bash robot/pruebas/correr.sh     # sin_cerebro, [limite] y [oido], en contenedores desechables

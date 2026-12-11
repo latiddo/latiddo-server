@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "nota": "Catalogo del OIDO (ASR) del Panel Latiddo. Lista blanca: el panel solo edita selected_module.ASR y, del bloque del proveedor de nube elegido, model_name, api_key y language (siempre «es»). La URL es FIJA. Comprobado en la documentacion oficial el 11/12/2026: Groq (console.groq.com/docs/speech-to-text y /rate-limits) y OpenAI (developers.openai.com/api/docs/guides/speech-to-text y /pricing). Necesita el parche [oido] del robot (data/asr_openai.py), que envia el idioma.",
+  "idioma": "es",
+  "local": {
+    "id": "local",
+    "nombre": "Vosk (local)",
+    "bloque": "VoskASR",
+    "type": "vosk",
+    "referencia": "Medido el 11/12/2026 en este servidor con la frase de prueba (3,6 s): Vosk tarda unos 0,65 s y entiende «pues música…» en vez de «Pon música…»."
+  },
+  "proveedores": [
+    {
+      "id": "groq",
+      "nombre": "Groq",
+      "bloque": "GroqASR",
+      "url": "https://api.groq.com/openai/v1/audio/transcriptions",
+      "cerebro": "groq",
+      "modelo_defecto": "whisper-large-v3-turbo",
+      "modelos": [
+        ["whisper-large-v3-turbo", "Whisper Large v3 Turbo — el más rápido (recomendado para voz)"],
+        ["whisper-large-v3", "Whisper Large v3 — algo más preciso, algo más lento"]
+      ],
+      "plan_gratis": true,
+      "aviso": "Según la tabla base de Groq: 20 frases por minuto y 2.000 al día por modelo (cada frase cuenta como mínimo 10 s de audio). Si se supera, esa frase la oye Vosk (caída a Vosk).",
+      "pais": "EE. UU.",
+      "nota": "Groq cobra el oído aparte del cerebro (cada modelo tiene sus propios límites)."
+    },
+    {
+      "id": "openai",
+      "nombre": "OpenAI",
+      "bloque": "OpenaiASR",
+      "url": "https://api.openai.com/v1/audio/transcriptions",
+      "cerebro": "openai",
+      "modelo_defecto": "gpt-transcribe",
+      "modelos": [
+        ["gpt-transcribe", "GPT Transcribe — el recomendado por OpenAI (≈0,0045 $/min)"]
+      ],
+      "plan_gratis": false,
+      "aviso": "",
+      "pais": "EE. UU.",
+      "nota": "De pago, sin plan gratis. whisper-1 y gpt-4o-(mini-)transcribe se retiran el 26/02/2027: no se ofrecen."
+    }
+  ]
+}

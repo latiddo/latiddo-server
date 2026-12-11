@@ -40,7 +40,8 @@ Abre el panel de Latiddo para elegirlo.». Lo eliges en el panel (ver «Primer u
    - el token interno del panel;
    - la clave de la voz local.
 4. Crea `datos/robot/.config.yaml` a partir de `robot/plantillas/config.yaml.plantilla`, con la IP de tu equipo.
-5. Construye el panel en tu equipo y arranca los cuatro contenedores.
+5. Construye el panel en tu equipo y arranca los cuatro contenedores. La primera vez tarda unos minutos más
+   porque compila un ffmpeg mínimo para comprobar emisoras.
 6. Prepara la voz.
 
 Al terminar muestra la dirección del panel, el usuario y la contraseña. **Apunta la contraseña**: no se guarda

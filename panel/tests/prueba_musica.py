@@ -1,6 +1,6 @@
 """Pruebas de la Música (concentración): tarjeta propia en el bloque central; Extensions solo la enlaza. Contenedor DESECHABLE, --network none, config real :ro (se
 trabaja sobre copias). Docker SIMULADO: no se reinicia nada. El navegador envía {encendida, estilo, max_minutos} y, si
-cambian, {emisoras}; la lectura real de 2 s se prueba contra un servidor HTTP FALSO en 127.0.0.1 (sección D)."""
+cambian, {emisoras}; la lectura real de 2 s con ffmpeg se prueba contra un servidor HTTP FALSO en 127.0.0.1 (sección D)."""
 
 import base64
 import copy
@@ -404,11 +404,42 @@ caso("…la tarjeta muestra el formulario apagado, 3 campos de URL vacíos y la 
      and re.findall(r"id='mu-url-(\w+)'[^>]*value='([^']*)'", tn) == [(e, "") for e in mu.ESTILOS]
      and "Respeta las condiciones de la emisora." in tn)
 
-# lectura real de 2 s contra un servidor HTTP FALSO en 127.0.0.1 (el contenedor no tiene red)
+# lectura real de 2 s CON FFMPEG contra un servidor HTTP FALSO en 127.0.0.1 (el contenedor no tiene red)
 import asyncio  # noqa: E402
+import math  # noqa: E402
+import shutil as _sh  # noqa: E402
+import struct  # noqa: E402
+import subprocess  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
+
+FF = _sh.which("ffmpeg")
+ver = subprocess.run([FF, "-hide_banner", "-version"], capture_output=True, text=True).stdout if FF else ""
+caso("ffmpeg en la imagen del panel, versión 7.1.5 (la del robot)", bool(FF) and ver.startswith("ffmpeg version 7.1.5"), ver[:60])
+dem = subprocess.run([FF, "-hide_banner", "-demuxers"], capture_output=True, text=True).stdout if FF else ""
+dec = subprocess.run([FF, "-hide_banner", "-decoders"], capture_output=True, text=True).stdout if FF else ""
+caso("…lee los formatos de radio: MP3, AAC, Ogg (Vorbis/Opus), FLAC, MP4/M4A, HLS, MPEG-TS, Matroska/WebM",
+     all(re.search(rf"\s{d}[\s,]", dem) for d in ("mp3", "aac", "ogg", "flac", "mov", "hls", "mpegts", "matroska"))
+     and all(re.search(rf"\s{d}\s", dec) for d in ("mp3float", "aac", "vorbis", "opus", "flac")))
+cmd = web.cmd_ffmpeg("ffmpeg", "https://radio.example/s")
+caso("Misma orden que el robot ([focus]): reconexión, rw_timeout 10 s, -vn, mono, s16le a la salida",
+     cmd[cmd.index("-i") + 1] == "https://radio.example/s" and cmd[-8:] == ["-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"]
+     and all(x in cmd for x in ("-reconnect", "-reconnect_streamed", "-reconnect_on_network_error", "-rw_timeout")))
+caso("…sin tocar el User-Agent ni cabeceras (ffmpeg se presenta como ffmpeg)",
+     not any(x in cmd for x in ("-user_agent", "-headers", "-user-agent")))
+caso("…y solo protocolos de red (nada de archivos locales)",
+     cmd[cmd.index("-protocol_whitelist") + 1] == "http,https,tcp,tls,httpproxy,crypto")
+
+SR_F = 16000
+
+
+def cabecera_wav(n_datos):
+    return (b"RIFF" + struct.pack("<I", 36 + n_datos) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, SR_F, SR_F * 2, 2, 16)
+            + b"data" + struct.pack("<I", n_datos))
+
+
+TONO = b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * 440 * k / SR_F))) for k in range(SR_F // 10))  # 0,1 s
 
 
 class Falsa(BaseHTTPRequestHandler):
@@ -419,21 +450,19 @@ class Falsa(BaseHTTPRequestHandler):
         try:
             if self.path == "/redir":
                 self.send_response(302); self.send_header("Location", "/stream"); self.end_headers(); return
-            if self.path == "/404":
-                self.send_response(404); self.end_headers(); return
-            tipo = {"/html": "text/html", "/m3u": "audio/x-mpegurl; charset=utf-8"}.get(self.path, "audio/mpeg")
-            self.send_response(200); self.send_header("Content-Type", tipo)
+            if self.path in ("/403", "/404"):
+                self.send_response(int(self.path[1:])); self.send_header("Content-Length", "0"); self.end_headers(); return
             if self.path in ("/html", "/corta"):
-                cuerpo = b"<html>radio</html>" if self.path == "/html" else b"\xff" * 1000
+                cuerpo = (b"<!doctype html><html><body>Escucha la radio</body></html>" * 20 if self.path == "/html"
+                          else cabecera_wav(len(TONO) * 3) + TONO * 3)   # 0,3 s y se acaba
+                self.send_response(200); self.send_header("Content-Type", "text/html" if self.path == "/html" else "audio/wav")
                 self.send_header("Content-Length", str(len(cuerpo))); self.end_headers(); self.wfile.write(cuerpo); return
-            if self.path == "/m3u":
-                cuerpo = b"#EXTM3U\nhttp://radio.example/s\n"
-                self.send_header("Content-Length", str(len(cuerpo))); self.end_headers(); self.wfile.write(cuerpo); return
-            self.end_headers()
+            self.send_response(200); self.send_header("Content-Type", "audio/wav"); self.end_headers()
             if self.path == "/muda":
-                time.sleep(4); return
-            for _ in range(60):  # /stream: 2 KB cada 0,1 s (20 KB/s) durante 6 s como mucho
-                self.wfile.write(b"\xff\xfb" * 1000); self.wfile.flush(); time.sleep(0.1)
+                time.sleep(5); return
+            self.wfile.write(cabecera_wav(0x7FFFFFF0))   # /stream: emisora en directo, al ritmo real (0,1 s cada 0,1 s)
+            for _ in range(80):
+                self.wfile.write(TONO); self.wfile.flush(); time.sleep(0.1)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
@@ -443,22 +472,33 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 B = f"http://127.0.0.1:{srv.server_address[1]}"
 
 
-def prueba_url(ruta):
+def prueba_url(ruta, **kw):
     t0 = time.monotonic()
-    r = asyncio.run(web.probar_emisora(B + ruta))
+    r = asyncio.run(web.probar_emisora(B + ruta, **kw))
     return r, time.monotonic() - t0
 
 
 r, dt = prueba_url("/stream")
-caso("Emisora que suena (audio/mpeg continuo): OK tras ~2 s de lectura real", r["ok"] and 1.8 <= dt < 4 and "escuchada 2 s" in r["detalle"], f"{r} {dt:.1f}s")
+caso("Emisora en directo: ffmpeg la lee 2 s reales (desde el primer audio; antes analiza el stream) y OK",
+     r["ok"] and not r.get("aviso") and 2.0 <= dt < 8
+     and "escuchada 2 s con ffmpeg" in r["detalle"], f"{r} {dt:.1f}s")
 r, dt = prueba_url("/redir")
 caso("…también tras una redirección", r["ok"], str(r))
-for ruta, trozo in (("/html", "no es un stream de audio"), ("/m3u", "se acabó antes de 2 s"), ("/404", "HTTP 404"),
-                    ("/corta", "se acabó antes de 2 s"), ("/muda", "solo llegaron 0 bytes")):
-    r, dt = prueba_url(ruta)
-    caso(f"{ruta}: rechazada ({trozo}) en menos de 4 s", not r["ok"] and trozo in r["detalle"] and dt < 4, f"{r} {dt:.1f}s")
+r, dt = prueba_url("/403")
+caso("403 a la comprobación => se puede guardar CON aviso (texto exacto)",
+     r["ok"] is True and r.get("aviso") is True and r["detalle"] == "La emisora rechazó la comprobación; puede que no suene en el robot", str(r))
+for ruta, trozo, kw in (("/404", "HTTP 404", {}), ("/html", "no es audio", {}), ("/corta", "se acabó", {}),
+                        ("/muda", "no ha llegado audio", {"espera_max": 3.0})):
+    r, dt = prueba_url(ruta, **kw)
+    caso(f"{ruta}: rechazada ({trozo}), sin aviso, en menos de 6 s", not r["ok"] and not r.get("aviso") and trozo in r["detalle"] and dt < 6,
+         f"{r} {dt:.1f}s")
 r = asyncio.run(web.probar_emisora("http://127.0.0.1:9/x"))
 caso("Puerto cerrado: rechazada sin colgarse", not r["ok"] and "no se puede conectar" in r["detalle"], str(r))
+_which = web.shutil.which
+web.shutil.which = lambda n: None
+r = asyncio.run(web.probar_emisora(B + "/stream"))
+web.shutil.which = _which
+caso("Sin ffmpeg: rechazada y lo dice (nunca se guarda sin comprobar)", not r["ok"] and "falta ffmpeg" in r["detalle"])
 srv.shutdown()
 
 # web -> aplicador con emisoras (lectura simulada aquí: la real ya está probada arriba)
@@ -467,6 +507,8 @@ LECTURAS = {}
 
 async def lectura_falsa(url, *a, **k):
     LECTURAS[url] = LECTURAS.get(url, 0) + 1
+    if "rechaza" in url:
+        return {"ok": True, "aviso": True, "detalle": web.AVISO_403}
     return {"ok": "mala" not in url, "detalle": "escuchada 2 s: 40 KB de audio/mpeg" if "mala" not in url else "no es un stream de audio"}
 
 
@@ -501,6 +543,19 @@ r = cw.post("/api/musica/aplicar", headers=JS, json={"encendida": True, "estilo"
 caso("Volver a las 3 emisoras de antes => OK y el bloque musica_foco vuelve a sus valores de partida",
      r.json()["ok"] and yaml.safe_load((TMP / ".config.yaml").read_text(encoding="utf-8"))["plugins"]["musica_foco"] == CFG["plugins"]["musica_foco"],
      json.dumps(r.json(), ensure_ascii=False)[:300])
+R403 = "https://rechaza.radio.example/s"
+r = cw.post("/api/musica/aplicar", headers=JS, json={"encendida": True, "estilo": "tranquila", "max_minutos": 30,
+                                                     "emisoras": {"tranquila": R403, "espacial": URL_E, "con_ritmo": URL_R}})
+dj = r.json()
+p0 = next((p for p in dj["pasos"] if p["paso"] == "0. Emisora «Tranquila»"), {})
+caso("Web: emisora que rechaza la comprobación (403) => se guarda, con el paso en ⚠ y el aviso exacto",
+     dj["ok"] and p0.get("ok") is True and p0.get("aviso") is True
+     and yaml.safe_load((TMP / ".config.yaml").read_text(encoding="utf-8"))["plugins"]["musica_foco"]["estilos"]["tranquila"] == R403
+     and dj.get("avisos") == ["«Tranquila» (rechaza.radio.example): La emisora rechazó la comprobación; puede que no suene en el robot."],
+     json.dumps(dj, ensure_ascii=False)[:500])
+caso("…y la tarjeta pinta ⚠ para ese paso y el bloque de avisos", "x.aviso ? '⚠ '" in html and "(d.avisos || []).map(" in html)
+r = cw.post("/api/musica/aplicar", headers=JS, json={"encendida": True, "estilo": "tranquila", "max_minutos": 30, "emisoras": dict(EMI)})
+caso("…y se puede volver a las de antes", r.json()["ok"] and "avisos" not in r.json())
 n_lect = sum(LECTURAS.values())
 for malo in ({"tranquila": "ftp://x.example/s", "espacial": "", "con_ritmo": ""}, {"tranquila": N1}, "x"):
     r = cw.post("/api/musica/aplicar", headers=JS, json={"encendida": False, "estilo": "tranquila", "max_minutos": 30, "emisoras": malo})

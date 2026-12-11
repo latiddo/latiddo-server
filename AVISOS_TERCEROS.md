@@ -58,6 +58,10 @@ instalar.
 - **edge-tts** — LGPLv3 (salvo un archivo MIT). https://github.com/rany2/edge-tts
   Se instala con pip al construir la imagen del panel, sin modificar. Solo se usa si eliges la voz «EdgeTTS»
   (desactivada por defecto): ver el aviso en el README.
+- **FFmpeg 7.1.5** — LGPL-3.0-or-later. https://ffmpeg.org/
+  Se compila al construir la imagen del panel (`panel/Dockerfile`, tarball oficial con su sha256 fijada), sin
+  modificar y en versión mínima: solo red y audio, con OpenSSL (Apache-2.0) para https. Lo usa el panel para
+  comprobar 2 s la emisora de la música antes de guardarla.
 - **FastAPI** (MIT), **Uvicorn** (BSD-3-Clause), **PyYAML** (MIT), **HTTPX** (BSD-3-Clause), **tzdata**
   (Apache-2.0): se instalan con pip al construir el panel (`panel/requirements.txt`).
 - Imagen base **python:3.12-slim** (Python: PSF License; Debian: licencias de cada paquete).

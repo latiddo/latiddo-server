@@ -19,6 +19,8 @@ COMPONENTES = [
      "https://github.com/OHF-Voice/piper1-gpl"),
     ("piper-tts-http-server (Kamil Krawiec)", "servidor HTTP de Piper (imagen kamilkrawiec/piper-openai-tts)", "MIT",
      "https://github.com/Kamil-Krawiec/piper-tts-http-server"),
+    ("FFmpeg 7.1.5 (mínimo: red y audio)", "comprobar 2 s la emisora de la Música, como la lee el robot; "
+     "compilado en la imagen del panel con OpenSSL (Apache-2.0)", "LGPL-3.0-or-later", "https://ffmpeg.org/"),
     ("Vosk (Alpha Cephei)", "oído local (voz a texto)", "Apache-2.0", "https://alphacephei.com/vosk/"),
     ("Modelo vosk-model-small-es-0.42", "modelo de español de Vosk", "Apache-2.0",
      "https://alphacephei.com/vosk/models"),

@@ -55,7 +55,7 @@ filas = re.findall(r"<tr><td>([^<]*)</td><td>([^<]*)</td><td>([^<]*)</td><td><a 
 por = {f[0]: f for f in filas}
 for nombre, lic in (("xiaozhi-esp32-server 0.9.8 (xinnan-tech)", "MIT"), ("Piper (piper-tts 1.3.0)", "GPL-3.0-or-later"),
                     ("Vosk (Alpha Cephei)", "Apache-2.0"), ("Modelo vosk-model-small-es-0.42", "Apache-2.0"),
-                    ("Open-Meteo", "CC BY 4.0"), ("edge-tts", "LGPL-3.0")):
+                    ("Open-Meteo", "CC BY 4.0"), ("edge-tts", "LGPL-3.0"), ("FFmpeg 7.1.5 (mínimo: red y audio)", "LGPL-3.0-or-later")):
     caso(f"{nombre}: {lic}", nombre in por and por[nombre][2] == lic, str(por.get(nombre)))
 caso("Cada componente con su enlace https, en pestaña nueva y sin «opener»",
      len(filas) == len(ac.COMPONENTES) and all(f[3].startswith("https://") for f in filas)

@@ -99,9 +99,10 @@ Viene **apagada** y sin ninguna emisora. Para usarla, en la tarjeta **Música** 
 2. marca «Encendida» y elige el estilo por defecto;
 3. pulsa «Guardar y aplicar».
 
-Antes de escribir nada, el panel **escucha 2 segundos de verdad** cada emisora nueva: si no contesta, no es
-audio o se acaba enseguida, no guarda nada y te dice por qué. Algunas emisoras rechazan las conexiones que no
-vienen de un reproductor: con esas, el panel no puede comprobarlas y no las guarda.
+Antes de escribir nada, el panel **escucha 2 segundos de verdad** cada emisora nueva con ffmpeg, con la misma
+orden con la que la reproduce el robot: si no contesta, no es audio o se acaba enseguida, no guarda nada y te
+dice por qué. Si la emisora rechaza la comprobación (HTTP 403), se puede guardar igualmente, con el aviso «La
+emisora rechazó la comprobación; puede que no suene en el robot».
 
 **Respeta las condiciones de la emisora**: algunas no permiten este uso o piden que se las cite.
 

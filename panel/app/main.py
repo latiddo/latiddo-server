@@ -8,7 +8,8 @@ puede enviar una nueva, pero jamas recibe ninguna (solo «configurada», ultimos
 La memoria LOCAL guardada (data/.memory.yaml, datos personales) solo se envia al pulsar «Ver».
 Escucha (VAD): el navegador solo elige uno de 3 perfiles (lista blanca en app/vad.py), nunca numeros.
 Musica (Focus): el navegador envia {encendida, estilo, max_minutos} y, solo si cambian, {emisoras: {estilo: url}}
-(http/https, validadas en app/musica.py). Paso 0 = lectura REAL de 2 s de cada emisora nueva antes de escribir nada.
+(http/https, validadas en app/musica.py). Paso 0 = lectura REAL de 2 s con ffmpeg de cada emisora nueva antes de
+escribir nada (si la emisora rechaza la comprobación con 403, se puede guardar con aviso).
 Oido (ASR): Local (Vosk) o Nube (lista blanca en app/oidos.json); clave de SOLO ESCRITURA o «la misma que el Cerebro»;
   casilla «Si la nube falla, usar Vosk local» (caida_vosk, parche [oido]) y caídas de hoy (log del robot, vía aplicador)
 (se copia en el aplicador: nunca viaja al navegador). Paso 0 = transcripcion real de un audio de prueba en español.
@@ -24,6 +25,7 @@ import html
 import ipaddress
 import os
 import re
+import shutil
 from pathlib import Path
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -1734,7 +1736,8 @@ if (dmu) {
     try {
       const r = await fetch('/api/musica/aplicar', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(v)});
       const d = await r.json();
-      const pasos = '<ol>' + (d.pasos || []).map(x => '<li>' + (x.ok ? '✔ ' : '✘ ') + esc(x.paso) + ': ' + esc(x.detalle) + '</li>').join('') + '</ol>';
+      const pasos = '<ol>' + (d.pasos || []).map(x => '<li>' + (x.aviso ? '⚠ ' : x.ok ? '✔ ' : '✘ ') + esc(x.paso) + ': ' + esc(x.detalle) + '</li>').join('') + '</ol>'
+        + (d.avisos || []).map(a => '<div class="mal">⚠ ' + esc(a) + '</div>').join('');
       const est = d.estado ? '<div class="ayuda">Contenedor del robot: ' + esc(d.estado.estado) + ' · arrancado ' + esc(d.estado.iniciado) + '</div>' : '';
       const titulo = d.ok ? '<span class="bien">Guardado y aplicado: música ' + esc(texto(v)) + '.</span>'
         : d.sin_cambios ? '<span class="ayuda">Ya era la configuración actual.</span>'
@@ -2434,47 +2437,88 @@ async def api_historial_restaurar(request: Request):
 
 # --------------------------------------------------------------------------- música (Focus)
 # {encendida, estilo, max_minutos} y, si cambian, {emisoras}. Paso 0 aquí (la web tiene internet; el aplicador no):
-# lectura REAL de 2 s de cada emisora nueva; para encender, emisora del estilo por defecto y plugin y parche [focus]
+# lectura REAL de 2 s de cada emisora nueva con ffmpeg (la misma orden que usa el robot; 403 = se guarda con aviso); para encender, emisora del estilo por defecto y plugin y parche [focus]
 # montados en el robot (según el aplicador). Si algo falla, no se llama al aplicador (no se escribe nada).
 
 SEG_LECTURA_EMISORA = 2.0
-MIN_BYTES_EMISORA = 4000   # 2 s a 16 kbps ≈ 4 KB: menos que eso no es una emisora sonando
-TIPOS_AUDIO = ("audio/", "application/ogg", "application/octet-stream")
+ESPERA_MAX_EMISORA = 8.0   # s como mucho hasta que llega el primer audio (conexión, TLS, redirecciones)
+SR_PRUEBA = 16000          # PCM mono s16le, como lo pide el robot ([focus] en tts_base.py)
+MIN_AUDIO_S = 1.0          # en los 2 s de lectura tiene que llegar al menos 1 s de audio
+AVISO_403 = "La emisora rechazó la comprobación; puede que no suene en el robot"
 
 
-async def probar_emisora(url: str, segundos: float = SEG_LECTURA_EMISORA, timeout: float = 6.0) -> dict:
-    """Lee DE VERDAD `segundos` de la emisora. {ok, detalle}. No guarda nada ni reproduce nada."""
-    n, tipo, acabada = 0, "", False
+def cmd_ffmpeg(ffmpeg: str, url: str) -> list:
+    """La MISMA orden con la que el robot reproduce la emisora (parche [focus] de tts_base.py), sin tocar el
+    User-Agent (el suyo de ffmpeg), más una lista blanca de protocolos: solo red, nunca archivos locales."""
+    return [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "warning",
+            "-protocol_whitelist", "http,https,tcp,tls,httpproxy,crypto",
+            "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1",
+            "-reconnect_delay_max", "5", "-rw_timeout", "10000000",
+            "-i", url, "-vn", "-ac", "1", "-ar", str(SR_PRUEBA), "-f", "s16le", "pipe:1"]
+
+
+def _motivo_ffmpeg(err: str) -> dict:
+    """Traduce el error de ffmpeg (sin audio) a {ok, detalle[, aviso]}."""
+    m = re.search(r"Server returned (\d{3})", err)
+    if m and m.group(1) == "403":
+        return {"ok": True, "aviso": True, "detalle": AVISO_403}
+    if m:
+        return {"ok": False, "detalle": f"la emisora responde HTTP {m.group(1)}"}
+    if "Invalid data found" in err or "could not find codec" in err.lower() or "Decoder" in err:
+        return {"ok": False, "detalle": "no es audio que se pueda reproducir: pon la URL directa del stream, no la de "
+                                        "su página ni una lista .m3u o .pls"}
+    if re.search(r"Connection refused|resolve|timed out|Network is unreachable|No route|Connection reset", err, re.I):
+        return {"ok": False, "detalle": "no se puede conectar con la emisora"}
+    ultima = (err.strip().splitlines() or ["sin detalle"])[-1][:160]
+    return {"ok": False, "detalle": f"ffmpeg no ha podido leerla ({ultima})"}
+
+
+async def probar_emisora(url: str, segundos: float = SEG_LECTURA_EMISORA, espera_max: float = ESPERA_MAX_EMISORA) -> dict:
+    """Paso 0 de la Música: ffmpeg (el del panel, misma versión que el del robot) lee DE VERDAD la emisora
+    `segundos` desde que llega el primer audio. {ok, detalle[, aviso]}. No guarda ni reproduce nada.
+    Si la emisora contesta 403 a la comprobación: ok con aviso (se puede guardar; puede que no suene)."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return {"ok": False, "detalle": "falta ffmpeg en la imagen del panel: no se puede comprobar la emisora"}
     try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, max_redirects=3,
-                                     headers={"User-Agent": f"Latiddo-panel/{ac.VERSION}"}) as c:
-            async with c.stream("GET", url) as r:
-                if r.status_code != 200:
-                    return {"ok": False, "detalle": f"la emisora responde HTTP {r.status_code}"}
-                tipo = r.headers.get("content-type", "").split(";")[0].strip().lower()
-                if not tipo.startswith(TIPOS_AUDIO):
-                    return {"ok": False, "detalle": f"no es un stream de audio (tipo «{tipo or 'sin tipo'}»): pon la URL "
-                                                    "directa del stream, no la de su página ni una lista .m3u o .pls"}
-
-                async def leer():
-                    nonlocal n
-                    async for trozo in r.aiter_raw():
-                        n += len(trozo)
-
-                try:
-                    await asyncio.wait_for(leer(), timeout=segundos)
-                    acabada = True
-                except asyncio.TimeoutError:
-                    pass  # lo normal: una emisora en directo no se acaba
-    except httpx.TimeoutException:
-        return {"ok": False, "detalle": "la emisora no contesta a tiempo"}
-    except httpx.HTTPError as exc:
-        return {"ok": False, "detalle": f"no se puede conectar con la emisora ({type(exc).__name__})"}
-    if acabada:
-        return {"ok": False, "detalle": f"el audio se acabó antes de {segundos:g} s ({n} bytes): no es una emisora continua"}
-    if n < MIN_BYTES_EMISORA:
-        return {"ok": False, "detalle": f"en {segundos:g} s solo llegaron {n} bytes: no parece una emisora sonando"}
-    return {"ok": True, "detalle": f"escuchada {segundos:g} s: {n // 1024} KB de {tipo}"}
+        proc = await asyncio.create_subprocess_exec(*cmd_ffmpeg(ffmpeg, url), stdin=asyncio.subprocess.DEVNULL,
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    except OSError as exc:
+        return {"ok": False, "detalle": f"ffmpeg no arranca ({type(exc).__name__})"}
+    bucle = asyncio.get_running_loop()
+    t0, t_audio, n, acabada = bucle.time(), None, 0, False
+    try:
+        while True:
+            limite = (t_audio + segundos) if t_audio is not None else (t0 + espera_max)
+            queda = limite - bucle.time()
+            if queda <= 0:
+                break
+            try:
+                trozo = await asyncio.wait_for(proc.stdout.read(65536), queda)
+            except asyncio.TimeoutError:
+                break
+            if not trozo:
+                acabada = True
+                break
+            if t_audio is None:
+                t_audio = bucle.time()
+            n += len(trozo)
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+        try:
+            err = (await asyncio.wait_for(proc.stderr.read(), 3)).decode("utf-8", "replace")
+            await asyncio.wait_for(proc.wait(), 3)
+        except Exception:
+            err = ""
+    audio_s = n / (SR_PRUEBA * 2)
+    if t_audio is None:
+        return _motivo_ffmpeg(err) if acabada else {"ok": False, "detalle": f"en {espera_max:g} s no ha llegado audio de la emisora"}
+    if acabada and bucle.time() - t_audio < segundos and audio_s < segundos:
+        return {"ok": False, "detalle": f"el audio se acabó a los {audio_s:.1f} s: no es una emisora continua"}
+    if audio_s < MIN_AUDIO_S:
+        return {"ok": False, "detalle": f"en {segundos:g} s solo llegaron {audio_s:.1f} s de audio: la emisora va cortada"}
+    return {"ok": True, "detalle": f"escuchada {segundos:g} s con ffmpeg: {audio_s:.1f} s de audio"}
 
 
 def estado_aplicador_musica(timeout=3) -> dict:
@@ -2527,7 +2571,7 @@ async def api_musica_aplicar(request: Request):
         return JSONResponse({"ok": False, "sin_cambios": True, "pasos": [
             {"paso": "0. Comprobar", "ok": True, "detalle": "ya es la configuración actual; no se guarda ni se reinicia"}]})
     # Paso 0 (sin tocar nada)
-    pasos = []
+    pasos, avisos = [], []
     actuales = {e: v["url"] for e, v in est["emisoras"].items()}
     resultantes = {e: u for e, u in emisoras.items() if u} if emisoras is not None else actuales
     if emisoras is not None:
@@ -2538,7 +2582,10 @@ async def api_musica_aplicar(request: Request):
             u = emisoras[e]
             if u in lecturas:
                 pasos.append({"paso": f"0. Emisora «{v['nombre']}»", "ok": lecturas[u]["ok"],
-                              "detalle": f"{mu.nombre_emisora(u)}: {lecturas[u]['detalle']}"})
+                              "detalle": f"{mu.nombre_emisora(u)}: {lecturas[u]['detalle']}",
+                              **({"aviso": True} if lecturas[u].get("aviso") else {})})
+                if lecturas[u].get("aviso"):
+                    avisos.append(f"«{v['nombre']}» ({mu.nombre_emisora(u)}): {lecturas[u]['detalle']}.")
             elif u:
                 pasos.append({"paso": f"0. Emisora «{v['nombre']}»", "ok": True,
                               "detalle": f"{mu.nombre_emisora(u)}: ya estaba en la lista blanca"})
@@ -2558,7 +2605,7 @@ async def api_musica_aplicar(request: Request):
                        "falta el montaje del plugin musica_foco.py o del parche tts_base.py en el robot")})
     if not all(p["ok"] for p in pasos):
         pasos.append({"paso": "Resultado", "ok": False, "detalle": "no se ha guardado nada; el robot sigue como estaba"})
-        return JSONResponse({"ok": False, "pasos": pasos})
+        return JSONResponse({"ok": False, "pasos": pasos, **({"avisos": avisos} if avisos else {})})
     try:
         async with httpx.AsyncClient(base_url=APLICADOR, headers={"X-Latiddo-Token": TOKEN_APLICADOR}, timeout=180) as c:
             r = await c.post("/aplicar-musica", json={"encendida": encendida, "estilo": estilo, "max_minutos": max_minutos,
@@ -2569,6 +2616,8 @@ async def api_musica_aplicar(request: Request):
     res = {k: v for k, v in (res if isinstance(res, dict) else {}).items() if k in _CAMPOS_APLICADOR}
     res["pasos"] = pasos + (res.get("pasos") or [])
     res.setdefault("ok", False)
+    if avisos:
+        res["avisos"] = avisos
     try:
         cfg2, _ = load_config()
         res["musica"] = mu.leer_musica(cfg2)  # estado nuevo

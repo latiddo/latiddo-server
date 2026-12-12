@@ -26,10 +26,7 @@ xiaozhi.me:
 [Qué sale de tu casa](#qué-sale-de-tu-casa) · [La voz](#la-voz) · [Música](#música-de-concentración) ·
 [Problemas frecuentes](#problemas-frecuentes) · [Seguridad](#seguridad) · [Licencia](#licencia)
 
-> **TODO-PUBLICAR:** poner aquí la captura del panel (`docs/panel.png`), hecha en una instalación de prueba y sin
-> datos personales (ni claves, ni IP, ni nombres, ni emisoras propias).
-
-![El panel de Latiddo](docs/panel.png)
+![El panel de Latiddo: avisos, resumen de Cerebro, Voz, Oído y Memoria, y la tarjeta «Conectar tu robot» con la dirección OTA](docs/panel.png)
 
 Trae:
 

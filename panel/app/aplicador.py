@@ -78,6 +78,8 @@ from app import historial
 from app import memoria
 from app import musica
 from app import oido
+from app import ollama
+from app import quitar_clave
 from app import vad
 from app.edicion import ErrorEdicion, preparar
 
@@ -97,11 +99,17 @@ ERROR_RE = re.compile(r"error|traceback|exception", re.I)
 ACTIVIDAD_RE = re.compile(r"识别文本|语音生成成功|大模型收到用户消息")
 CONEXION_ABRE_RE = re.compile(r"conn - Headers")
 CONEXION_CIERRA_RE = re.compile(r"客户端断开连接")
+# [9] el dispositivo pregunta a la OTA al arrancar y abre el websocket al hablar: cualquiera de las dos = «se conectó»
+ROBOT_CONECTA_RE = re.compile(r"OTA请求设备ID|conn - Headers")
+VENTANA_CONEXION_S = 7 * 86400
 LIBRE_S = 60  # s sin actividad ni desconexion para poder borrar la memoria
 MEM_DESTINO = "/opt/xiaozhi-esp32-server/core/providers/memory/mem_local_short/mem_local_short.py"
 MUSICA_DESTINO = "/opt/xiaozhi-esp32-server/plugins_func/functions/musica_foco.py"  # plugin [focus]
 TTS_DESTINO = "/opt/xiaozhi-esp32-server/core/providers/tts/base.py"              # parche [ttsfix]+[focus]
 BAK_PANEL_RE = re.compile(r"^\.config\.yaml\.bak_panel_\d{8}-\d{6}$")
+# [12] copias donde se tacha una clave quitada: las del Historial y las de setup.sh (nunca otras)
+BAK_TACHAR_RE = re.compile(r"^\.config\.yaml\.bak_(panel|setup)_\d{8}-\d{6}$")
+SIN_CEREBRO_DESTINO = "/opt/xiaozhi-esp32-server/core/providers/llm/sin_cerebro"  # proveedor [sin_cerebro]
 CONSERVAR_BAK = 10        # copias .bak_panel_* que se conservan
 TIEMPO_VERIFICACION = 60  # s maximos para que arranque sano
 MARGEN_TRAS_LISTO = 4     # s extra tras «listo» para que aflore cualquier error
@@ -209,6 +217,28 @@ def estado_conexion(ventana=3 * 86400) -> dict:
             "libre": (not abierta) and (quieto is None or quieto >= LIBRE_S)}
 
 
+def ultima_conexion(lineas=None, ahora=None) -> dict:
+    """[9] ¿Se ha conectado algún robot? Del log del robot (7 días como mucho) SOLO se usan las horas: nunca el
+    identificador del dispositivo. {"conectado_ahora", "segundos" desde la última conexión o None, "ventana_dias"}."""
+    ahora = time.time() if ahora is None else ahora
+    if lineas is None:
+        lineas = docker_log(ahora - VENTANA_CONEXION_S)
+    ultima = abre = cierra = None
+    for l in lineas:
+        ts = _ts_linea(l)
+        if ts is None:
+            continue
+        if ROBOT_CONECTA_RE.search(l):
+            ultima = ts
+        if CONEXION_ABRE_RE.search(l):
+            abre = ts
+        if CONEXION_CIERRA_RE.search(l):
+            cierra = ts
+    return {"conectado_ahora": abre is not None and (cierra is None or abre > cierra),
+            "segundos": None if ultima is None else max(0, int(ahora - ultima)),
+            "ventana_dias": VENTANA_CONEXION_S // 86400}
+
+
 def borrar_memoria() -> dict:
     """Borra data/.memory.yaml (y nada mas). Sin backup: borrar es borrar. Solo con el robot libre."""
     if not _cerrojo.acquire(blocking=False):
@@ -302,8 +332,17 @@ def aplicar(prompt, ciudad, velocidad, motor, voz, simular_fallo_verificacion=Fa
                      simular_fallo_verificacion=simular_fallo_verificacion, tarjeta="Personalidad y voz")
 
 
-def aplicar_cerebro(proveedor, modelo, clave=None, simular_fallo_verificacion=False) -> dict:
-    """Cerebro (LLM). La clave (si viene) nunca aparece en la respuesta: todo pasa por tapar()."""
+def aplicar_cerebro(proveedor, modelo, clave=None, simular_fallo_verificacion=False, url=None) -> dict:
+    """Cerebro (LLM). La clave (si viene) nunca aparece en la respuesta: todo pasa por tapar().
+    [8] proveedor "ollama": sin clave; `url` (de casa, la valida ollama.normalizar_url) y el modelo."""
+    if proveedor == "ollama":
+        try:
+            todas = list(historial.secretos(yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}).values())
+        except Exception:
+            todas = []
+        res = _pipeline(lambda v: ollama.preparar(v, url, modelo), simular_fallo_verificacion=simular_fallo_verificacion,
+                        tarjeta="Cerebro")
+        return _tapar_todo(res, *todas)
     try:
         viejo = CONFIG.read_text(encoding="utf-8")
         anterior = cerebro.clave_guardada(yaml.safe_load(viejo) or {}, str(proveedor)) if isinstance(proveedor, str) else None
@@ -439,6 +478,15 @@ def restaurar(nombre, confirmar_claves=False) -> dict:
         return no("0. Copia", f"no se puede leer ({type(exc).__name__})")
     cfg_c, cfg_a = historial._cargar(texto), historial._cargar(actual) or {}
     claves = list(historial.secretos(cfg_c or {}).values()) + list(historial.secretos(cfg_a).values())
+    if cfg_c is not None and quitar_clave.marcadores(cfg_c):  # [12] copia con claves quitadas
+        try:
+            texto, faltan = quitar_clave.rellenar_marcadores(texto, cfg_a)
+        except ErrorEdicion as exc:
+            return historial.tapar_todo(no("0. Claves quitadas", str(exc)), *claves)
+        if faltan:
+            return historial.tapar_todo(no("0. Claves quitadas", "esa versión usaba una clave que se quitó: vuelve a ponerla en "
+                                           + ", ".join(faltan) + " y restaura después", faltan_claves=faltan), *claves)
+        cfg_c = historial._cargar(texto)
 
     def t(res):
         return historial.tapar_todo(res, *claves)
@@ -459,6 +507,12 @@ def restaurar(nombre, confirmar_claves=False) -> dict:
     except Exception as exc:
         return t(no("0. Música", f"no se ha podido comprobar el plugin de música ({type(exc).__name__})"))
     try:
+        llm_c = ((cfg_c.get("LLM") or {}).get((cfg_c.get("selected_module") or {}).get("LLM")) or {})
+        if isinstance(llm_c, dict) and llm_c.get("type") == "sin_cerebro" and SIN_CEREBRO_DESTINO not in docker_montajes():
+            return t(no("0. Cerebro", "la copia no tiene cerebro elegido, pero el proveedor sin_cerebro no está montado en el robot"))
+    except Exception as exc:
+        return t(no("0. Cerebro", f"no se ha podido comprobar el proveedor sin_cerebro ({type(exc).__name__})"))
+    try:
         if oido.leer_oido(cfg_c)["modo"] == "nube" and oido.ASR_DESTINO not in docker_montajes():
             return t(no("0. Oído", "la copia usa el oído en la nube, pero el parche [oido] no está montado en el robot"))
     except Exception as exc:
@@ -473,6 +527,72 @@ def restaurar(nombre, confirmar_claves=False) -> dict:
     res = _pipeline(lambda viejo: texto, tarjeta="Historial", restaurada_de=nombre)
     res["pasos"] = pasos + (res.get("pasos") or [])
     return t(res)
+
+
+def tachar_copias(clave: str) -> dict:
+    """[12] Sustituye `clave` por el marcador en las copias .bak_panel_* y .bak_setup_* (modo 600, escritura atómica).
+    Devuelve solo cuentas y nombres de copias: nunca la clave."""
+    tachadas, fallidas = 0, []
+    for p in sorted(DATA.iterdir()):
+        if not BAK_TACHAR_RE.match(p.name) or p.is_symlink() or not p.is_file():
+            continue
+        try:
+            texto = p.read_text(encoding="utf-8")
+            if clave not in texto:
+                continue
+            nuevo, _ = quitar_clave.tachar(texto, clave)
+            _escribir_atomico(p, nuevo)
+            os.chmod(p, 0o600)
+            tachadas += 1
+        except Exception:
+            fallidas.append(p.name)
+    return {"tachadas": tachadas, "fallidas": fallidas}
+
+
+def aplicar_quitar_clave(tarjeta, proveedor=None, simular_fallo_verificacion=False) -> dict:
+    """[12] Quita la clave de un proveedor (Cerebro, Oído o Mem0). Si estaba en uso: Cerebro -> sin elegir,
+    Oído -> Vosk, Memoria -> Off. Tras aplicarse, la tacha en las copias del Historial. Nunca devuelve la clave."""
+    nombres = {"cerebro": "Cerebro", "oido": "Oído", "memoria": "Memoria"}
+    if tarjeta not in nombres:
+        return {"ok": False, "pasos": [{"paso": "1. Validar", "ok": False, "detalle": "esa tarjeta no tiene claves que quitar"}]}
+    try:
+        viejo = CONFIG.read_text(encoding="utf-8")
+        cfg = yaml.safe_load(viejo) or {}
+        ob = quitar_clave.objetivo(cfg, tarjeta, proveedor)
+        clave = str(historial.secretos(cfg).get(ob["ruta_clave"]) or "").strip()
+    except ErrorEdicion as exc:
+        return {"ok": False, "pasos": [{"paso": "1. Validar", "ok": False, "detalle": str(exc)}]}
+    except Exception as exc:
+        return {"ok": False, "pasos": [{"paso": "1. Validar", "ok": False, "detalle": f"no se puede leer la configuración ({type(exc).__name__})"}]}
+    todas = list(historial.secretos(cfg).values())
+    if tarjeta == "cerebro" and ob["en_uso"]:
+        try:
+            montado = SIN_CEREBRO_DESTINO in docker_montajes()
+        except Exception as exc:
+            return _tapar_todo({"ok": False, "pasos": [{"paso": "1. Validar", "ok": False,
+                                "detalle": f"no se ha podido comprobar el proveedor sin_cerebro ({type(exc).__name__})"}]}, *todas)
+        if not montado:
+            return _tapar_todo({"ok": False, "pasos": [{"paso": "1. Validar", "ok": False, "detalle":
+                                "es el cerebro en uso y el robot no tiene montado el proveedor sin_cerebro: elige antes otro cerebro"}]}, *todas)
+    res = _pipeline(lambda v: quitar_clave.preparar(v, tarjeta, proveedor)[0],
+                    simular_fallo_verificacion=simular_fallo_verificacion, tarjeta=nombres[tarjeta])
+    if res.get("ok") and clave:
+        t = tachar_copias(clave)
+        detalle = (f"clave sustituida por el marcador en {t['tachadas']} copia{'s' if t['tachadas'] != 1 else ''}; "
+                   "restaurar una versión que la usaba pedirá volver a ponerla")
+        if t["fallidas"]:
+            detalle += "; no se ha podido tachar en: " + ", ".join(t["fallidas"])
+        res["pasos"].append({"paso": "6. Copias del Historial", "ok": not t["fallidas"], "detalle": detalle})
+        try:
+            sigue = [historial._nombre_ruta(r) for r, v in historial.secretos(yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}).items()
+                     if str(v).strip() == clave]
+        except Exception:
+            sigue = []
+        if sigue:
+            res["pasos"].append({"paso": "Aviso", "ok": True, "detalle": "esa misma clave sigue puesta en: " + ", ".join(sigue)
+                                 + ". Quítala también allí si quieres que desaparezca"})
+    res["en_uso"] = ob["en_uso"]
+    return _tapar_todo(res, clave, *todas)
 
 
 def _tapar_todo(obj, *claves):
@@ -587,6 +707,7 @@ class PeticionCerebro(BaseModel):
     proveedor: str
     modelo: str
     clave: str | None = None  # None = mantener la guardada
+    url: str | None = None    # [8] solo Ollama: dirección de casa (la valida app/ollama.py)
 
 
 class PeticionMemoria(BaseModel):
@@ -610,6 +731,11 @@ class PeticionOido(BaseModel):
     clave: str | None = None       # None = mantener la guardada
     misma_clave: bool = False      # copiar la del Cerebro del mismo proveedor (aqui, sin que viaje)
     caida_vosk: bool = True        # si la nube falla, el parche [oido] transcribe esa frase con Vosk local
+
+
+class PeticionQuitarClave(BaseModel):
+    tarjeta: str                   # cerebro | oido | memoria (lista blanca en app/quitar_clave.py)
+    proveedor: str | None = None   # id del proveedor (Cerebro/Oído); Mem0 no lo necesita
 
 
 class PeticionMusica(BaseModel):
@@ -647,7 +773,7 @@ def aplicar_http(p: Peticion, x_latiddo_token: str = Header(default="")):
 @app.post("/aplicar-cerebro")
 def aplicar_cerebro_http(p: PeticionCerebro, x_latiddo_token: str = Header(default="")):
     _autorizar(x_latiddo_token)
-    return aplicar_cerebro(p.proveedor, p.modelo, p.clave)
+    return aplicar_cerebro(p.proveedor, p.modelo, p.clave, url=p.url)
 
 
 @app.post("/aplicar-memoria")
@@ -681,6 +807,12 @@ def historial_http(x_latiddo_token: str = Header(default="")):
 def restaurar_http(p: PeticionRestaurar, x_latiddo_token: str = Header(default="")):
     _autorizar(x_latiddo_token)
     return restaurar(p.copia, p.confirmar_claves)
+
+
+@app.post("/quitar-clave")
+def quitar_clave_http(p: PeticionQuitarClave, x_latiddo_token: str = Header(default="")):
+    _autorizar(x_latiddo_token)
+    return aplicar_quitar_clave(p.tarjeta, p.proveedor)
 
 
 @app.post("/aplicar-oido")
@@ -725,6 +857,15 @@ def oido_estado(x_latiddo_token: str = Header(default="")):
         out["caidas"] = None
         out["error_caidas"] = type(exc).__name__
     return out
+
+
+@app.get("/robot/conexion")
+def robot_conexion(x_latiddo_token: str = Header(default="")):
+    _autorizar(x_latiddo_token)
+    try:
+        return ultima_conexion()
+    except Exception as exc:
+        return {"conectado_ahora": None, "segundos": None, "error": type(exc).__name__}
 
 
 @app.get("/musica/estado")

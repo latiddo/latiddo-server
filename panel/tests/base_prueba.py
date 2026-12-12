@@ -38,6 +38,7 @@ def con_musica(t, hechos):
     if "      - poner_musica_concentracion\n" not in t2[i:]:
         j = t2.index("      - get_weather\n", i) + len("      - get_weather\n")
         t2 = t2[:j] + "      - poner_musica_concentracion\n      - parar_musica\n" + t2[j:]
+    t2 = t2[:i] + t2[i:].replace("      - musica_apagada\n", "", 1)  # encendida: sin la función de «apagada»
     hechos.append("bloque de música de prueba")
     return t2
 

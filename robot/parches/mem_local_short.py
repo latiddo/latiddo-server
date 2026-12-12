@@ -118,6 +118,11 @@ class MemoryProvider(MemoryProviderBase):
         if self.llm is None:
             logger.bind(tag=TAG).error("LLM is not set for memory provider")
             return None
+        # [memfix] 12/12/2026: sin cerebro elegido (proveedor sin_cerebro) no se resume: su «resumen» sería la frase
+        # «Todavía no tengo cerebro…» y sustituiría la memoria guardada.
+        if type(self.llm).__module__.endswith("sin_cerebro"):
+            logger.bind(tag=TAG).info("[memfix] sin cerebro elegido: no se guarda memoria")
+            return None
 
         if len(msgs) < 2:
             return None

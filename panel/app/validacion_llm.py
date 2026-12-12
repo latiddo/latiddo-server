@@ -108,16 +108,18 @@ async def listar_modelos(proveedor: str, clave: str, transport=None):
     return True, f"clave aceptada ({len(ids)} modelos de chat en tu cuenta)", ids[:MAX_MODELOS]
 
 
-async def llamada_real(proveedor: str, modelo: str, clave: str, transport=None):
-    """(ok, detalle, latencia_s, respuesta) — una peticion como la del robot (cuesta una fraccion de centimo)."""
-    p = cerebro.FUNCIONALES[proveedor]
+async def llamada_real(proveedor: str, modelo: str, clave: str, transport=None, *, url=None, cabeceras=None, tiempo=None):
+    """(ok, detalle, latencia_s, respuesta) — una peticion como la del robot (cuesta una fraccion de centimo).
+    url/cabeceras/tiempo: solo para Ollama (app/validacion_ollama.py); si no, salen del catalogo."""
+    p = cerebro.FUNCIONALES.get(proveedor) or {}
     cuerpo = {"model": modelo, "messages": MENSAJES, "stream": True, "tools": HERRAMIENTA}
     cuerpo.update(p.get("extra_body") or {})
     t0 = time.monotonic()
     primero, texto, trozos, herramienta = None, "", 0, False
     try:
-        async with httpx.AsyncClient(timeout=TIEMPO_LLAMADA, transport=transport) as c:
-            async with c.stream("POST", _url_chat(proveedor), json=cuerpo, headers=_cabeceras(proveedor, clave, False)) as r:
+        async with httpx.AsyncClient(timeout=tiempo or TIEMPO_LLAMADA, transport=transport) as c:
+            async with c.stream("POST", url or _url_chat(proveedor), json=cuerpo,
+                                headers=cabeceras if cabeceras is not None else _cabeceras(proveedor, clave, False)) as r:
                 if r.status_code != 200:
                     return False, _motivo(r.status_code, (await r.aread()).decode("utf-8", "replace"), clave), None, ""
                 async for linea in r.aiter_lines():
@@ -185,16 +187,17 @@ def limites_cuenta(cabeceras) -> tuple[bool, str] | None:
     return True, base + extra
 
 
-async def llamada_herramienta(proveedor: str, modelo: str, clave: str, transport=None):
+async def llamada_herramienta(proveedor: str, modelo: str, clave: str, transport=None, *, url=None, cabeceras=None, tiempo=None):
     """(ok, detalle, latencia_s, limites|None) — el modelo debe pedir HERRAMIENTA_REAL en streaming con argumentos JSON."""
-    p = cerebro.FUNCIONALES[proveedor]
+    p = cerebro.FUNCIONALES.get(proveedor) or {}
     cuerpo = {"model": modelo, "messages": MENSAJES_HERRAMIENTA, "stream": True, "tools": HERRAMIENTA_REAL}
     cuerpo.update(p.get("extra_body") or {})
     t0 = time.monotonic()
     primero, llamadas, texto, trozos, limites = None, {}, "", 0, None
     try:
-        async with httpx.AsyncClient(timeout=TIEMPO_LLAMADA, transport=transport) as c:
-            async with c.stream("POST", _url_chat(proveedor), json=cuerpo, headers=_cabeceras(proveedor, clave, False)) as r:
+        async with httpx.AsyncClient(timeout=tiempo or TIEMPO_LLAMADA, transport=transport) as c:
+            async with c.stream("POST", url or _url_chat(proveedor), json=cuerpo,
+                                headers=cabeceras if cabeceras is not None else _cabeceras(proveedor, clave, False)) as r:
                 limites = limites_cuenta(r.headers)
                 if r.status_code != 200:
                     return False, _motivo(r.status_code, (await r.aread()).decode("utf-8", "replace"), clave), None, limites

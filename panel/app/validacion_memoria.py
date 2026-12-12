@@ -196,6 +196,12 @@ async def validar(modo: str, cfg: dict, data_dir: Path, clave_mem0=None, parche_
         pasos.append({"paso": "0a. Parche [memfix]", "ok": ok, "detalle": det})
         if not ok:
             return {"ok": False, "pasos": pasos}
+        sel_llm = str(((cfg.get("selected_module") or {}).get("LLM")) or "")
+        if sel_llm == cb.OLLAMA_BLOQUE:  # [8] tu Ollama: sin clave y quizá en CPU; no se gasta su tiempo aquí
+            m = str(((cfg.get("LLM") or {}).get(sel_llm) or {}).get("model_name") or "—")
+            pasos.append({"paso": "0b. Cerebro activo", "ok": True, "detalle": f"Ollama · {m} hará los resúmenes en tu equipo "
+                          "(no se prueba aquí: en CPU puede tardar; si falla, el robot simplemente no guarda ese resumen)"})
+            return {"ok": True, "pasos": pasos}
         try:
             pid, modelo, clave = cerebro_activo(cfg)
         except ValueError as exc:

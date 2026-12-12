@@ -1,4 +1,5 @@
-# Plantilla del .config.yaml del robot (Latiddo). La rellena setup.sh: {{IP}}, {{TZ_OFFSET}} y {{PIPER_API_KEY}}.
+# Plantilla del .config.yaml del robot (Latiddo). La rellena setup.sh: {{IP}}, {{PUERTO_WS}}, {{PUERTO_OTA}},
+# {{TZ_OFFSET}} y {{PIPER_API_KEY}}.
 # Derivada del config.yaml de xiaozhi-esp32-server (MIT, Copyright (c) 2025 xinnan-tech; ver robot/parches/LICENSE).
 # Ya instalado, este archivo lo edita el panel (siempre a nivel de texto, con copia antes de cada cambio).
 # 在开发中，请在项目根目录创建data目录，然后在data目录创建名称为【.config.yaml】的空文件
@@ -20,14 +21,14 @@ server:
   # 当你使用docker部署或使用公网部署(使用ssl、域名)时，不一定准确
   # 所以如果你使用docker部署时，将websocket设置成局域网地址
   # 如果你使用公网部署时，将websocket设置成公网地址
-  websocket: ws://{{IP}}:8000/xiaozhi/v1/
+  websocket: ws://{{IP}}:{{PUERTO_WS}}/xiaozhi/v1/
   # 视觉分析接口地址
   # 向设备发送的视觉分析的接口地址
   # 如果按下面默认的写法，系统会自动生成视觉识别地址，并输出在启动日志里，这个地址你可以直接用浏览器访问确认一下
   # 当你使用docker部署或使用公网部署(使用ssl、域名)时，不一定准确
   # 所以如果你使用docker部署时，将vision_explain设置成局域网地址
   # 如果你使用公网部署时，将vision_explain设置成公网地址
-  vision_explain: http://{{IP}}:8003/mcp/vision/explain
+  vision_explain: http://{{IP}}:{{PUERTO_OTA}}/mcp/vision/explain
   # OTA返回信息时区偏移量
   timezone_offset: {{TZ_OFFSET}}
   # 认证配置
@@ -263,6 +264,7 @@ Intent:
     functions:
       # [recorte] change_role quitado el 11/12/2026 (solo ofrecía los roles chinos de serie)
       - get_weather
+      - musica_apagada
       # - search_from_ragflow
       # - get_news_from_chinanews
       # play_music是服务器自带的音乐播放，hass_play_music是通过home assistant控制的独立外部程序音乐播放
@@ -1079,7 +1081,7 @@ TTS:
     # https://platform.openai.com/api-keys
     api_key: {{PIPER_API_KEY}}
     # 国内需要使用代理
-    api_url: http://{{IP}}:8001/v1/audio/speech
+    api_url: http://piper-tts:5000/v1/audio/speech
     # 可选tts-1或tts-1-hd，tts-1速度更快tts-1-hd质量更好
     model: tts-1
     # 演讲者，可选alloy, echo, fable, onyx, nova, shimmer

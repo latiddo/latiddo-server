@@ -2,12 +2,16 @@
 #
 #  xiaozhi-esp32-server  El robot (xiaozhi-esp32-server, MIT, de xinnan-tech) con los parches de robot/parches.
 #                        Imagen fijada por digest. Su config vive en datos/robot/.config.yaml (lo crea setup.sh).
-#  piper-tts             Voz local (Piper, GPL-3.0, imagen de terceros sin modificar) en :8001.
-#  latiddo-panel         Panel web en la LAN (:8090). SIN socket de Docker: lee datos/robot en solo lectura.
+#  piper-tts             Voz local (Piper, GPL-3.0, imagen de terceros sin modificar). SIN puerto en la red de casa:
+#                        el robot y el panel llegan por la red «voz» de Docker (http://piper-tts:5000).
+#  latiddo-panel         Panel web en la LAN (puerto LATIDDO_PUERTO_PANEL, 8090 de serie). SIN socket de Docker:
+#                        lee datos/robot en solo lectura.
 #  latiddo-aplicador     Interno (sin puertos). Único que escribe .config.yaml y que habla con Docker
 #                        (solo estado / reinicio / logs del robot).
 #
-# Las imágenes del panel se construyen en local (no se publican). Variables: .env (lo genera setup.sh).
+# Las imágenes del panel se construyen en local (no se publican). Variables: .env (lo genera setup.sh). Puertos de
+# la red de casa: LATIDDO_PUERTO_WS (8000), LATIDDO_PUERTO_OTA (8003) y LATIDDO_PUERTO_PANEL (8090); si cambias
+# alguno en .env, vuelve a ejecutar setup.sh (ajusta también las direcciones que el robot da al dispositivo).
 name: latiddo
 services:
   xiaozhi-esp32-server:
@@ -19,8 +23,8 @@ services:
     environment:
       - TZ=${TZ:-Europe/Madrid}
     ports:
-      - "8000:8000"   # websocket del dispositivo
-      - "8003:8003"   # OTA y visión
+      - "${LATIDDO_PUERTO_WS:-8000}:8000"    # websocket del dispositivo
+      - "${LATIDDO_PUERTO_OTA:-8003}:8003"   # OTA y visión
     volumes:
       - ./datos/robot:/opt/xiaozhi-esp32-server/data
       - ./datos/modelos/vosk:/opt/xiaozhi-esp32-server/models/vosk:ro
@@ -33,15 +37,17 @@ services:
       - ./datos/robot/openai.py:/opt/xiaozhi-esp32-server/core/providers/llm/openai/openai.py
       - ./datos/robot/plugin_executor.py:/opt/xiaozhi-esp32-server/core/providers/tools/server_plugins/plugin_executor.py
       - ./datos/robot/asr_openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py
+      - ./datos/robot/ota_handler.py:/opt/xiaozhi-esp32-server/core/api/ota_handler.py
       # proveedor «sin cerebro» (instalación nueva: contesta en voz que falta elegir cerebro)
       - ./robot/proveedores/sin_cerebro:/opt/xiaozhi-esp32-server/core/providers/llm/sin_cerebro:ro
+    networks: [default, voz]
 
   piper-tts:
     image: kamilkrawiec/piper-openai-tts@sha256:f9d00223572bee9569fb90a327b98863263cdb09a8d2438048a9184ed3113637
     container_name: piper-tts
     restart: unless-stopped
-    ports:
-      - "8001:5000"   # el robot y el panel llegan por la IP del equipo: http://<IP>:8001/v1/audio/speech
+    # Sin «ports»: no se publica en la red de casa. El robot y el panel la usan por http://piper-tts:5000.
+    networks: [voz]
     environment:
       API_KEY: ${PIPER_API_KEY:?falta PIPER_API_KEY en .env (sh setup.sh)}
     volumes:
@@ -55,7 +61,7 @@ services:
     # .config.yaml es 640 (lleva claves): el panel (uid 10001) lo lee por el GRUPO del dueño.
     group_add: ["${LATIDDO_GID:?falta en .env}"]
     ports:
-      - "8090:8090"
+      - "${LATIDDO_PUERTO_PANEL:-8090}:8090"
     environment:
       - TZ=${TZ:-Europe/Madrid}
       - LATIDDO_CONFIG=/srv/xiaozhi-data/.config.yaml
@@ -65,7 +71,7 @@ services:
       - LATIDDO_TOKEN_APLICADOR=${LATIDDO_TOKEN_APLICADOR:?falta en .env}
     volumes:
       - ./datos/robot:/srv/xiaozhi-data:ro
-    networks: [lan, interna]
+    networks: [lan, interna, voz]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -107,6 +113,8 @@ services:
       retries: 3
 
 networks:
+  default: {}
   lan: {}
   interna:
     internal: true
+  voz: {}   # robot, panel y Piper. Con salida a internet: Piper descarga las voces la primera vez que se usan

@@ -85,7 +85,10 @@ if real["avx2"] is False:
 
 print("4. Seguridad: ni rutas de Docker nuevas ni escritura")
 codigo = "".join(p.read_text(encoding="utf-8") for p in Path("/app/app").glob("*.py"))
-caso("Sin pull/create/ollama en el código", not re.search(r"/images/create|containers/create|/pull\b|11434", codigo))
+caso("Sin pull/create en el código (el panel nunca descarga modelos ni crea contenedores)",
+     not re.search(r"/images/create|containers/create|/pull\b|/api/(pull|create|delete|copy|push)\b", codigo))
+caso("El puerto de Ollama solo aparece en su módulo [8] (usa un Ollama que ya tienes)",
+     all("11434" not in p.read_text(encoding="utf-8") for p in Path("/app/app").glob("*.py") if p.name not in ("ollama.py", "validacion_ollama.py", "main.py")))
 ap = Path("/app/app/aplicador.py").read_text(encoding="utf-8")
 caso("El aplicador sigue con sus 3 rutas de Docker", sorted(re.findall(r'^_RUTA_\w+ = ', ap, re.M)) == ["_RUTA_JSON = ", "_RUTA_LOGS = ", "_RUTA_RESTART = "])
 caso("equipo.py solo lee /proc (sin open en escritura)", not re.search(r"write|open\(", Path("/app/app/equipo.py").read_text(encoding="utf-8")))

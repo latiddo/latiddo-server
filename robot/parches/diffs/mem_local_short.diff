@@ -80,15 +80,15 @@
 -  "关系网络": {
 -    "高频话题": {"职场": 12},
 -    "暗线联系": [""]
+-  },
+-  "待响应": {
+-    "紧急事项": ["需立即处理的任务"], 
+-    "潜在关怀": ["可主动提供的帮助"]
 +  "perfil": {
 +    "nombre": "",
 +    "como_llamarle": "",
 +    "datos": []
    },
--  "待响应": {
--    "紧急事项": ["需立即处理的任务"], 
--    "潜在关怀": ["可主动提供的帮助"]
--  },
 -  "高光语录": [
 -    "最打动人心的瞬间，强烈的情感表达，user的原话"
 -  ]
@@ -111,7 +111,19 @@
          all_memory = {}
          if os.path.exists(self.memory_path):
              with open(self.memory_path, "r", encoding="utf-8") as f:
-@@ -166,12 +141,12 @@
+@@ -143,6 +118,11 @@
+         if self.llm is None:
+             logger.bind(tag=TAG).error("LLM is not set for memory provider")
+             return None
++        # [memfix] 12/12/2026: sin cerebro elegido (proveedor sin_cerebro) no se resume: su «resumen» sería la frase
++        # «Todavía no tengo cerebro…» y sustituiría la memoria guardada.
++        if type(self.llm).__module__.endswith("sin_cerebro"):
++            logger.bind(tag=TAG).info("[memfix] sin cerebro elegido: no se guarda memoria")
++            return None
+ 
+         if len(msgs) < 2:
+             return None
+@@ -166,12 +146,12 @@
              elif msg.role == "assistant":
                  msgStr += f"Assistant: {content}\n"
          if self.short_memory and len(self.short_memory) > 0:
@@ -126,7 +138,7 @@
  
          if self.save_to_file:
              try:
-@@ -179,7 +154,7 @@
+@@ -179,7 +159,7 @@
                      short_term_memory_prompt,
                      msgStr,
                      max_tokens=2000,

@@ -112,7 +112,11 @@ def _flecha(a, b):
 def _nombre_cerebro(est):
     if not est:
         return "—"
+    if est.get("modulo") == "SinCerebroLLM":  # [12] sin cerebro elegido (bloque type sin_cerebro)
+        return "sin elegir"
     pid = est.get("proveedor")
+    if pid == "ollama":  # [8]
+        return f"Ollama · {est.get('modelo') or '—'}"
     nombre = cerebro.FUNCIONALES[pid]["nombre"] if pid in cerebro.FUNCIONALES else (est.get("modulo") or "—")
     return f"{nombre} · {est.get('modelo') or '—'}"
 
@@ -169,9 +173,12 @@ def resumir(texto_viejo: str, texto_nuevo: str) -> list:
             frases.append(f"Música, estilo por defecto: {_flecha(nm(uv['estilo']), nm(un['estilo']))}")
         if uv["max_minutos"] != un["max_minutos"]:
             frases.append(f"Música, corte: {_flecha(str(uv['max_minutos']) + ' min', str(un['max_minutos']) + ' min')}")
-    # Claves (solo dónde)
+    # Claves (solo dónde): «quitada» si antes había una real y ahora no (botón Quitar clave)
+    sv, sn = secretos(v), secretos(n)
     for donde in claves_distintas(v, n):
-        frases.append(f"Clave nueva: {donde}")
+        quitada = any(_nombre_ruta(r) == donde and cerebro.es_clave_real(sv.get(r)) and not cerebro.es_clave_real(sn.get(r))
+                      for r in sv)
+        frases.append(f"{'Clave quitada' if quitada else 'Clave nueva'}: {donde}")
     if not frases:
         import difflib
         nl = sum(1 for l in difflib.unified_diff(texto_viejo.split("\n"), texto_nuevo.split("\n"), lineterm="", n=0)

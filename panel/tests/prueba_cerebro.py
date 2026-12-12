@@ -134,7 +134,7 @@ for raro in ("1.5", "@modelo", "true", "null", "a:b"):
     caso(f"modelo {raro!r} se escribe como texto (comillas si hacen falta)", y_["LLM"]["ClaudeLLM"]["model_name"] == raro)
 
 print("A2. Entradas maliciosas o inválidas")
-for prov in ("local", "AliLLM", "ClaudeLLM", "", None, "../claude"):
+for prov in ("local", "ollama", "AliLLM", "ClaudeLLM", "", None, "../claude"):
     caso(f"proveedor {prov!r} rechazado", error_de(cb.preparar, TEXTO, prov, "x", FALSA) is not None)
 for mod in ("", "a b", 'x"\nselected_module:\n  LLM: AliLLM', "x#y", "m" * 101, "ñ"):
     caso(f"modelo {mod[:20]!r} rechazado", error_de(cb.preparar, TEXTO, "claude", mod, None) is not None)
@@ -239,9 +239,10 @@ r = cw.get("/", headers=AUT)
 caso("GET / 200 con la tarjeta Cerebro", r.status_code == 200 and 'id="datos-cerebro"' in r.text and 'id="c-clave"' in r.text)
 caso("GET / sin la clave", sin_clave(r.text))
 datos = json.loads(re.search(r'id="datos-cerebro">(.*?)</script>', r.text).group(1))
-caso("datos-cerebro: 5 proveedores, sin campos de clave", set(datos["proveedores"]) == {"claude", "openai", "gemini", "deepseek", "groq"}
+caso("datos-cerebro: 5 proveedores con clave + Ollama [8], sin campos de clave", set(datos["proveedores"]) == {"claude", "openai", "gemini", "deepseek", "groq", "ollama"}
      and all(set(p["clave"]) == {"configurada", "ultimos4", "longitud"} for p in datos["proveedores"].values()))
-caso("Local aparece DESHABILITADO", re.search(r'<option value="local" disabled>[^<]*fase de desarrollo', r.text, re.I) is not None)
+caso("Ollama aparece HABILITADO (la antigua entrada «Local» ya no existe) [8]", re.search(r'<option value="ollama"(?! disabled)[^>]*>Ollama', r.text) is not None
+     and 'value="local"' not in r.text.split('id="c-proveedor"')[1].split("</select>")[0])
 caso("GET /api/cerebro sin la clave", sin_clave(cw.get("/api/cerebro", headers=AUT).text))
 caso("Sin auth => 401", cw.get("/api/cerebro").status_code == 401)
 r = cw.post("/api/cerebro/probar", headers={**JS, "Origin": "http://evil.example"}, content=json.dumps({"proveedor": "claude", "modelo": "m"}))

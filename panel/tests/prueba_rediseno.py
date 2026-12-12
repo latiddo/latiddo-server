@@ -89,8 +89,8 @@ caso("Sin la rejilla antigua de tarjetas de solo lectura", 'class="grid"' not in
 
 ini_av = html.index('<details class="avanzado')
 editables = re.findall(r'<section class="card [^"]*" id="(sec-[a-z]+)"', html[:ini_av])
-caso("MEDIO: Personalidad, Tiempo, Voz, Cerebro, Oído, Memoria, Música (en ese orden, fuera de Avanzado)",
-     editables == ["sec-personalidad", "sec-tiempo", "sec-voz", "sec-cerebro", "sec-oido", "sec-memoria", "sec-musica"], str(editables))
+caso("MEDIO: Conectar, Personalidad, Tiempo, Voz, Cerebro, Oído, Memoria, Música (en ese orden, fuera de Avanzado)",
+     editables == ["sec-conectar", "sec-personalidad", "sec-tiempo", "sec-voz", "sec-cerebro", "sec-oido", "sec-memoria", "sec-musica"], str(editables))
 av = html[ini_av:html.index("</details>", ini_av)]
 caso("ABAJO: Avanzado plegable y CERRADO por defecto", re.match(r'<details class="avanzado k-gris" id="avanzado">', av) is not None and " open" not in av[:80])
 caso("Avanzado contiene Extensions, Escucha (VAD), Historial, Local (Ollama) + hardware, Estado y Acerca de",

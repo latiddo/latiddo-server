@@ -2,7 +2,8 @@
 
 Solo se tocan, a nivel de texto (conservando comentarios y formato):
   - Intent.function_call.functions: entran o salen SOLO poner_musica_concentracion y parar_musica (interruptor).
-    Apagada = sin esas dos funciones; el bloque plugins.musica_foco se queda.
+    Apagada = sin esas dos funciones y con musica_apagada (el robot dice que está apagada y dónde activarla);
+    el bloque plugins.musica_foco se queda. Una config antigua sin musica_apagada también cuenta como apagada.
   - plugins.musica_foco.estilo_defecto   (tranquila / espacial / con_ritmo)
   - plugins.musica_foco.max_minutos      (corte automático, 5–120)
   - plugins.musica_foco.urls y .estilos  SOLO si se piden emisoras nuevas (una URL http/https por estilo): la lista
@@ -20,6 +21,7 @@ import yaml
 from app.edicion import ErrorEdicion, _bloque, _buscar_unica, _get, _quitar, _sustituir_valor
 
 FUNCIONES = ("poner_musica_concentracion", "parar_musica")
+APAGADA = "musica_apagada"  # función del plugin para la música apagada (frase fija)
 MAX_URL = 500
 # URL de emisora: http/https, servidor por nombre o IPv4 (sin usuario:contraseña), puerto opcional y ruta/consulta
 # sin espacios, comillas, «#» ni «\\» (así se escribe tal cual en el YAML, sin comillas ni escapes).
@@ -240,17 +242,14 @@ def aplicar_cambios(texto: str, encendida: bool, estilo: str, max_minutos: int, 
     _poner_clave(lineas, "max_minutos", str(int(max_minutos)))
     i_f, items, _ = _localizar_functions(lineas)
     nombre = lambda i: re.match(r"^      - ([^#\s]+)", lineas[i]).group(1) if re.match(r"^      - ([^#\s]+)", lineas[i]) else None
-    if encendida:
-        presentes = {nombre(i) for i in items}
-        nuevas = [f"      - {f}" for f in FUNCIONES if f not in presentes]
-        pos = (items[-1] if items else i_f) + 1
-        lineas[pos:pos] = nuevas
-    else:
-        quitar = [i for i in items if nombre(i) in FUNCIONES]
-        if len(items) - len(quitar) == 0:
-            raise ErrorEdicion("Apagar la música dejaría vacía la lista de funciones del robot: el panel no lo hace.")
-        for i in reversed(quitar):
-            del lineas[i]
+    sobran = FUNCIONES if not encendida else (APAGADA,)
+    faltan = (APAGADA,) if not encendida else FUNCIONES
+    presentes = {nombre(i) for i in items}
+    nuevas = [f"      - {f}" for f in faltan if f not in presentes]
+    pos = (items[-1] if items else i_f) + 1
+    lineas[pos:pos] = nuevas
+    for i in reversed([i for i in items if nombre(i) in sobran]):
+        del lineas[i]
     return "\n".join(lineas)
 
 
@@ -262,7 +261,7 @@ def _sin_musica(cfg, con_urls=False):
         _quitar(c, r)
     fc = ((c.get("Intent") or {}).get("function_call") or {})
     if isinstance(fc.get("functions"), list):
-        fc["functions"] = [f for f in fc["functions"] if f not in FUNCIONES]
+        fc["functions"] = [f for f in fc["functions"] if f not in FUNCIONES + (APAGADA,)]
     return c
 
 
@@ -283,7 +282,7 @@ def validar(texto_viejo: str, texto_nuevo: str, encendida: bool, estilo: str, ma
     if encendida and estilo not in emisoras_por_estilo(nuevo):
         raise ErrorEdicion("La música quedaría encendida con un estilo por defecto sin emisora. No se escribe.")
     fx = _intent_functions(nuevo)
-    if any(fx.count(f) != (1 if encendida else 0) for f in FUNCIONES):
+    if any(fx.count(f) != (1 if encendida else 0) for f in FUNCIONES) or fx.count(APAGADA) != (0 if encendida else 1):
         raise ErrorEdicion("Las funciones de la música no han quedado como se pidió.")
     if _get(nuevo, RUTAS[0]) != estilo:
         raise ErrorEdicion("El estilo por defecto no se ha escrito exactamente como se pidió.")

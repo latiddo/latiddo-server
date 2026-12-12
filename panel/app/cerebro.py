@@ -27,6 +27,8 @@ PROVEEDORES = {p["id"]: p for p in CATALOGO["proveedores"]}
 FUNCIONALES = {pid: p for pid, p in PROVEEDORES.items() if p.get("funcional") and p.get("bloque")}
 BLOQUE_A_PROVEEDOR = {p["bloque"]: pid for pid, p in FUNCIONALES.items()}
 
+OLLAMA_BLOQUE = "OllamaOpenAILLM"  # [8] «Un Ollama que ya tengo»: lo edita app/ollama.py (sin clave, URL de casa)
+
 CLAVE_RE = re.compile(r"[A-Za-z0-9._\-]{8,300}")
 MODELO_RE = re.compile(r"[A-Za-z0-9._:/@\-]{1,100}")
 TAPADO = "«clave»"
@@ -112,7 +114,14 @@ def leer_cerebro(cfg: dict) -> dict:
             # solo se preselecciona el modelo de un bloque que de verdad se haya configurado (con clave real)
             "modelo_configurado": modelo if clave["configurada"] else "",
         }
-    actual = BLOQUE_A_PROVEEDOR.get(sel, "")
+    # [8] Ollama: sin clave; su dirección (de casa) y su modelo se pueden mostrar
+    bo = (cfg.get("LLM") or {}).get(OLLAMA_BLOQUE)
+    from app import ollama  # aquí: ollama importa de este módulo
+    est_o = ollama.leer(cfg)
+    proveedores["ollama"] = {"existe": isinstance(bo, dict), "url_ok": bo is None or ollama._bloque_ok(bo),
+                             "clave": info_clave(None), "url": est_o["url"],
+                             "modelo_configurado": est_o["modelo"] if est_o["url"] else ""}
+    actual = "ollama" if sel == OLLAMA_BLOQUE else BLOQUE_A_PROVEEDOR.get(sel, "")
     return {"modulo": sel, "proveedor": actual,
             "modelo": proveedores[actual]["modelo_configurado"] if actual else "",
             "proveedores": proveedores}

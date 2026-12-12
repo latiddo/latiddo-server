@@ -42,9 +42,11 @@ from app import equipo as eqp
 from app import memoria as mm
 from app import musica as mu
 from app import oido as od
+from app import ollama as ol
 from app import vad as vd
 from app import validacion_asr
 from app import validacion_llm
+from app import validacion_ollama
 from app import validacion_memoria
 from app.edicion import (CATALOGO, ErrorEdicion, FUNCIONALES, MODULO_A_MOTOR, MOTORES, NO_DESCARGABLES, VELOCIDAD_MAX,
                          VELOCIDAD_MIN, VOCES_POR_MOTOR, leer_campos)
@@ -164,6 +166,8 @@ def locality(cfg: dict):
         except ValueError:
             if host == "localhost" or host.endswith(".local"):
                 return ("local", f"red local · {where}")
+            if host and "." not in host:  # [5] servicio de la red interna de Docker (p. ej. piper-tts): en este equipo
+                return ("local", f"este equipo · {where}")
         return ("nube", where)
     t = str(cfg.get("type", ""))
     if t in ("nomem", "nointent"):
@@ -194,6 +198,16 @@ def load_config():
 
 
 # --------------------------------------------------------------------------- resumen
+
+_URL_VISION_RE = re.compile(r"^http://(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})/mcp/vision/explain$")
+
+
+def url_ota(cfg: dict) -> str:
+    """[9] Dirección OTA para el portal wifi del robot. Sale de server.vision_explain (http://IP:puerto_OTA/...), que
+    setup.sh mantiene con la IP y el puerto OTA de .env. "" si no tiene esa forma."""
+    m = _URL_VISION_RE.match(str(((cfg.get("server") or {}).get("vision_explain")) or "").strip())
+    return f"http://{m.group(1)}:{m.group(2)}/xiaozhi/ota/" if m else ""
+
 
 def build_summary(cfg: dict) -> dict:
     sel = cfg.get("selected_module", {}) or {}
@@ -268,10 +282,12 @@ def build_summary(cfg: dict) -> dict:
         avisos.append(f"Visión ({vllm_name}) está seleccionada pero sin clave configurada.")
 
     return {
-        "cerebro": {"modulo": llm_name, "proveedor": "ninguno" if sin_cerebro else provider_name(llm),
+        "cerebro": {"modulo": llm_name, "proveedor": "ninguno" if sin_cerebro else (
+                        f"Ollama ({provider_name(llm)})" if llm_name == cb.OLLAMA_BLOQUE else provider_name(llm)),
                     "modelo": "sin elegir" if sin_cerebro else llm.get("model_name", "—"),
                     "via": llm.get("type", "—"), "donde": locality(llm), "claves": secret_fields(llm)},
         "voz": {"modulo": tts_name, "motor": tts_engine, "voz": voice or "—",
+                "nombre": VOCES_POR_MOTOR.get(MODULO_A_MOTOR.get(str(tts_name), ""), {}).get(voice, ""),  # p. ej. «Sharvard · voz 2 · mujer»
                 "velocidad": ((cfg.get("TTS", {}) or {}).get("OpenAITTS") or {}).get("speed", "—"),
                 "donde": tts_loc, "claves": secret_fields(tts), "es_piper": MODULO_A_MOTOR.get(str(tts_name)) == "piper"},
         "oido": {"modulo": asr_name, "modelo": asr_model, "donde": locality(asr), "tipo": asr.get("type", "—"),
@@ -283,6 +299,7 @@ def build_summary(cfg: dict) -> dict:
         "busqueda_web": {"proveedor": web.get("provider", "—"), "claves": secret_fields(web)} if "web_search" in functions else None,
         "pila": stack,
         "avisos": avisos,
+        "url_ota": url_ota(cfg),
     }
 
 
@@ -366,6 +383,8 @@ textarea{min-height:170px;resize:vertical}
 :focus-visible{outline:2px solid var(--c,var(--ink));outline-offset:2px}
 .fila{display:grid;grid-template-columns:2fr 1fr;gap:14px}
 .ayuda{font-size:12.5px;color:var(--muted);margin-top:4px}
+.fila-copiar{display:flex;gap:8px;align-items:center}.fila-copiar input{flex:1;min-width:0}
+ol.pasos{margin:8px 0 0;padding-left:20px}ol.pasos li{margin:3px 0}
 .aviso-plan{font-size:12.5px;color:var(--ink);background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:8px;padding:6px 10px;margin-top:6px}
 .h-lista{list-style:none;margin:0;padding:0}.h-item{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;border-top:1px solid var(--line);padding:10px 0}.h-item:first-child{border-top:0}.h-item .h-txt{min-width:0;flex:1}.h-item button{flex:none}@media (max-width:600px){.h-item{flex-direction:column}.h-item button{align-self:flex-start}}
 .aviso-plan .badge{margin-right:6px;background:var(--warn-line);color:var(--ink)}
@@ -395,6 +414,7 @@ label.modo input{width:17px;height:17px;accent-color:var(--c);margin:0}
 pre.mem{background:var(--campo);border:1px solid var(--line);border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;font-size:12.5px;max-height:360px;overflow:auto;margin:6px 0 10px}
 #m-prueba ol,#m-resultado ol{margin:8px 0 0;padding-left:20px}#m-prueba,#m-resultado,#m-ver,#m-borrado{margin-top:10px;font-size:14px}
 button.peligro{color:var(--mal);border-color:var(--err-line)}
+.fila-quitar{margin-top:8px}.fila-quitar button{padding:4px 10px;font-size:.85em}
 .perfil-desc{margin:-4px 0 10px 26px}
 label.modo input:disabled+b{color:var(--muted)}
 a.ir{color:var(--c-musica);font-weight:600;text-underline-offset:2px}
@@ -425,6 +445,7 @@ ICONOS = {
     "estado": '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
     "historial": '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
     "acerca": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-5M12 8h.01"/>',
+    "conectar": '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1"/>',
 }
 
 
@@ -544,13 +565,19 @@ def opciones_proveedor(cer: dict) -> str:
     return "".join(out)
 
 
-def datos_cerebro_js(cer: dict) -> str:
+def datos_cerebro_js(cer: dict, url_ota_txt: str = "") -> str:
     """Datos para el JS de la tarjeta Cerebro. SIN claves: solo configurada/ultimos4/longitud."""
     d = {"actual": cer["proveedor"],
          "proveedores": {pid: {"nombre": p["nombre"], "nota": p.get("nota", ""), "modelos": p["modelos"],
                                "plan_gratis": bool(p.get("plan_gratis")), "aviso": p.get("aviso", ""),
                                "defecto": p["modelo_defecto"], **cer["proveedores"][pid]}
                          for pid, p in cb.FUNCIONALES.items()}}
+    if "ollama" in cer["proveedores"] and "ollama" in cb.PROVEEDORES:  # [8] sin clave: dirección de casa + modelos de tu Ollama
+        ip = urlparse(url_ota_txt).hostname or ""
+        d["proveedores"]["ollama"] = {"nombre": cb.PROVEEDORES["ollama"]["nombre"], "nota": cb.PROVEEDORES["ollama"].get("nota", ""),
+                                      "modelos": [], "plan_gratis": False, "aviso": "", "defecto": "", "ollama": True,
+                                      **cer["proveedores"]["ollama"]}
+        d["ollama_sugerida"] = f"http://{ip}:{ol.PUERTO}" if ip else ""
     return json.dumps(d, ensure_ascii=False).replace("<", "\\u003c")
 
 
@@ -598,7 +625,8 @@ def seccion_local(eq: dict) -> str:
       <div class="ayuda">CPU: {cpu}. Leído de /proc/cpuinfo y /proc/meminfo del servidor; la GPU, de /dev/nvidia*.</div>
       <div class="avisos" style="margin:12px 0">
         <div>Para usar un cerebro local hay que <b>instalar (descargar) el modelo</b> en este servidor y tener
-        <b>hardware compatible</b>. La instalación de modelos locales <b>está en desarrollo</b>: el botón «Instalar» aún no funciona.</div>
+        <b>hardware compatible</b>. La instalación de modelos locales <b>está en desarrollo</b>: el botón «Instalar» aún no funciona.
+        Si <b>ya tienes Ollama</b> (en este equipo o en otro de casa), elígelo arriba: tarjeta Cerebro → «Ollama (tu equipo)».</div>
         <div style="margin-top:6px">{veredicto}</div></div>
       <div class="tabla-local"><table>
         <thead><tr><th>Modelo (Ollama)</th><th>Descarga</th><th>RAM mín.</th><th>Requisito</th><th>¿Compatible con tu equipo?</th><th></th></tr></thead>
@@ -719,7 +747,7 @@ def tarjeta_extensions(s: dict, mus: dict | None = None) -> str:
     <tbody>{cuerpo}</tbody></table></div>{nota}</section>"""
 
 
-def tarjeta_cerebro(cer: dict) -> str:
+def tarjeta_cerebro(cer: dict, url_ota_txt: str = "") -> str:
     return f"""
   <section class="card k-cerebro ancho" id="sec-cerebro">{titulo("cerebro", "Cerebro", "proveedor y modelo · se aplica al robot")}
     <form id="cerebro" autocomplete="off">
@@ -733,10 +761,24 @@ def tarjeta_cerebro(cer: dict) -> str:
           <input type="text" id="c-otro" name="otro" maxlength="100" spellcheck="false" placeholder="ID exacto del modelo" hidden style="margin-top:8px">
           <div class="ayuda">Sugeridos del catálogo; con «Probar» se añaden los de tu cuenta.</div></div>
       </div>
+      <div id="c-ollama" hidden>
+        <label for="c-ollama-url">Dirección de tu Ollama</label>
+        <div class="fila-copiar"><input type="text" id="c-ollama-url" name="ollama_url" class="mono" maxlength="200" spellcheck="false"
+          placeholder="http://192.168.0.50:11434"><button type="button" class="sec" id="c-ollama-ver">Ver modelos</button></div>
+        <div class="ayuda">Este equipo u otro de casa: <span class="mono">http://IP:11434</span> (no <span class="mono">localhost</span>:
+          dentro de Docker es el propio panel). Ollama solo escucha en su equipo salvo que lo arranques con
+          <span class="mono">OLLAMA_HOST=0.0.0.0</span> (en Linux: <span class="mono">sudo systemctl edit ollama</span> →
+          <span class="mono">Environment="OLLAMA_HOST=0.0.0.0"</span>). Sin GPU (o sin AVX2) irá lento y puede fallar con las herramientas:
+          «Probar» mide el tiempo y si el modelo las usa.</div>
+        <div id="c-ollama-res" aria-live="polite"></div>
+      </div>
+      <div id="c-clave-bloque">
       <label for="c-clave">Clave de API</label>
       <input type="password" id="c-clave" name="clave" maxlength="300" autocomplete="new-password" spellcheck="false">
       <div class="ayuda" id="c-clave-nota">La clave es de solo escritura: el panel nunca la muestra ni la devuelve.</div>
-      <script type="application/json" id="datos-cerebro">{datos_cerebro_js(cer)}</script>
+      <div class="fila-quitar" id="c-quitar-fila" hidden><button type="button" class="peligro" id="c-quitar">Quitar clave</button> <span class="ayuda">La borra del robot y la tacha en las copias del Historial.</span><div id="c-quitar-res" aria-live="polite"></div></div>
+      </div>
+      <script type="application/json" id="datos-cerebro">{datos_cerebro_js(cer, url_ota_txt)}</script>
       <div class="acciones"><button type="button" class="sec" id="c-probar">Probar clave y modelo</button>
         <span class="ayuda">Lista de modelos (gratis) + 1 llamada mínima como la del robot (fracción de céntimo; en Groq, otra más que pide una herramienta y lee los límites de tu cuenta). No guarda ni reinicia.</span></div>
       <div id="c-prueba" aria-live="polite"></div>
@@ -808,6 +850,7 @@ def tarjeta_oido(oid: dict) -> str:
         <div class="ayuda" id="o-clave-estado"></div>
         <label class="modo" id="o-misma-l" hidden><input type="checkbox" id="o-misma" name="misma"><span id="o-misma-txt"></span></label>
         <div class="ayuda">La clave es de solo escritura: el panel nunca la muestra ni la devuelve.</div>
+        <div class="fila-quitar" id="o-quitar-fila" hidden><button type="button" class="peligro" id="o-quitar">Quitar clave</button> <span class="ayuda">La borra del robot y la tacha en las copias del Historial.</span><div id="o-quitar-res" aria-live="polite"></div></div>
         <label class="modo" style="margin-top:14px"><input type="checkbox" id="o-caida" name="caida" checked><span>Si la nube falla, usar Vosk local</span></label>
         <div class="ayuda">Sin internet, tiempo máximo, límite de uso (429), clave rechazada o fallo del proveedor: esa misma frase la
           transcribe Vosk en el robot (≈0,8 s) y la conversación sigue. Vosk queda cargado en memoria (≈100 MB de RAM).
@@ -841,6 +884,7 @@ def tarjeta_memoria(mem: dict, est: dict, arch: dict, cer: dict) -> str:
     """Memoria de conversacion: Off / Local / Nube (Mem0). Mismo patron seguro que Cerebro."""
     pid = (cer or {}).get("proveedor") or ""
     cerebro_txt = (f"{cb.FUNCIONALES[pid]['nombre']} · {(cer or {}).get('modelo') or '—'}" if pid in cb.FUNCIONALES
+                   else f"Ollama · {(cer or {}).get('modelo') or '—'}" if pid == "ollama"
                    else "el cerebro activo (no es del catálogo del panel)")
     parche = est.get("parche_montado")
     parche_txt = {True: "<span class='bien'>montado en el robot ✔</span>",
@@ -891,6 +935,7 @@ def tarjeta_memoria(mem: dict, est: dict, arch: dict, cer: dict) -> str:
         <input type="password" id="m-clave" name="clave" maxlength="300" autocomplete="new-password" spellcheck="false">
         <div class="ayuda">Solo escritura: el panel nunca la muestra ni la devuelve{E(f" (guardada: ••••{k['ultimos4']}, {k['longitud']} caracteres)") if k['configurada'] else ''}.</div>
       </div>
+      <div class="fila-quitar" id="m-quitar-fila" hidden><button type="button" class="peligro" id="m-quitar">Quitar clave</button> <span class="ayuda">La borra del robot y la tacha en las copias del Historial.</span><div id="m-quitar-res" aria-live="polite"></div></div>
       <script type="application/json" id="datos-memoria">{datos_memoria_js(mem, arch)}</script>
       <div class="acciones"><button type="button" class="sec" id="m-probar">Probar</button>
         <span class="ayuda">Local: 1 resumen real con el cerebro activo (fracción de céntimo). Nube: comprobar la clave (gratis). No guarda ni reinicia.</span></div>
@@ -908,6 +953,25 @@ def tarjeta_memoria(mem: dict, est: dict, arch: dict, cer: dict) -> str:
         <span class="ayuda">Borra solo <span class="mono">data/.memory.yaml</span>, sin copia de seguridad y sin reiniciar. Solo con el robot libre (sin conversación y 60 s sin actividad).</span></div>
       <div id="m-ver" aria-live="polite"></div><div id="m-borrado" aria-live="polite"></div>
     </div></section>"""
+
+
+def tarjeta_conectar(url: str) -> str:
+    """[9] Conectar tu robot: la dirección OTA con botón Copiar, los pasos y si se ha conectado algún robot."""
+    caja = (f'<div class="fila-copiar"><input type="text" id="ota-url" class="mono" value="{E(url)}" readonly '
+            f'aria-label="Dirección OTA"><button type="button" class="sec" id="ota-copiar">Copiar</button></div>'
+            if url else "<div class='avisos'>No encuentro la dirección OTA en el config (server.vision_explain). "
+                        "Repite <span class='mono'>bash setup.sh</span>.</div>")
+    return f"""
+  <section class="card k-gris ancho" id="sec-conectar">{titulo("conectar", "Conectar tu robot", "dirección OTA para su portal wifi")}
+    {caja}
+    <p id="ota-estado" class="ayuda" aria-live="polite">Comprobando si se ha conectado algún robot…</p>
+    <ol class="pasos ayuda">
+      <li>Pon el robot en modo configuración wifi: pulsa <b>BOOT</b> mientras arranca (en algunas Waveshare, <b>3 veces PWR</b>).</li>
+      <li>Conéctate a la red <span class="mono">Xiaozhi-XXXX</span> que crea y abre <span class="mono">http://192.168.4.1</span>.</li>
+      <li>En <b>Avanzado</b>, pega esta dirección en <b>URL OTA personalizada</b> (con la barra final) y pulsa <b>Guardar</b>.</li>
+      <li>En <b>Configuración Wi-Fi</b>, elige tu red y pulsa <b>Conectar</b> (o apaga y enciende el robot).</li>
+    </ol>
+  </section>"""
 
 
 def fila_resumen(s: dict, mem, vad=None) -> str:
@@ -956,7 +1020,7 @@ def fila_resumen(s: dict, mem, vad=None) -> str:
     return f"""
 <nav class="resumen" aria-label="Resumen técnico">
   {tarjeta("cerebro", "cerebro", "sec-cerebro", "Cerebro", c["modelo"], c["donde"], f"{c['modulo']} · {c['proveedor']}", clave_c)}
-  {tarjeta("voz", "voz", "sec-voz", "Voz", v["voz"], v["donde"], l1_voz, l2_voz)}
+  {tarjeta("voz", "voz", "sec-voz", "Voz", v.get("nombre") or v["voz"], v["donde"], l1_voz, l2_voz)}
   {tarjeta("oido", "oido", "sec-oido", "Oído", o["modelo"], o["donde"], f"{o['modulo']} · {o['tipo']}", l2_oido)}
   {tarjeta("memoria", "mem", "sec-memoria", "Memoria", valor_m, donde_m, l1_m, l2_m)}
 </nav>"""
@@ -1143,10 +1207,11 @@ def render(s: dict, mtime, instaladas=None, campos=None, hw=None, cer=None, mem=
 {fila_resumen(s, mem, vad)}
 <div class="editables">
   <form id="editar" autocomplete="off" hidden></form>
+{tarjeta_conectar(s.get("url_ota", ""))}
 {tarjeta_personalidad(s["personalidad"])}
 {tarjeta_tiempo(s["tiempo"])}
 {tarjeta_voz(campos, instaladas, hw, nota_voces)}
-{tarjeta_cerebro(cer) if cer else ""}
+{tarjeta_cerebro(cer, s.get("url_ota", "")) if cer else ""}
 {tarjeta_oido(oid) if oid else ""}
 {tarjeta_memoria(mem["estado"], mem["aplicador"], mem["archivo"], cer) if mem else ""}
 {tarjeta_musica(mus) if mus else ""}
@@ -1177,6 +1242,32 @@ JS = r"""<script>
 // (también los pendientes de las otras dos tarjetas) y envía.
 const f = document.getElementById('editar');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// [12] «Quitar clave» (Cerebro, Oído y Mem0): confirmación, POST /api/claves/quitar y recarga. Nunca envía ni recibe la clave.
+window.latiddoQuitar = (pre, info, cambian) => {
+  const fila = document.getElementById(pre + '-quitar-fila'), btn = document.getElementById(pre + '-quitar'),
+        res = document.getElementById(pre + '-quitar-res');
+  if (!fila || !btn || !res) return;
+  const pintar = () => { fila.hidden = !info().mostrar; res.textContent = ''; };
+  for (const el of cambian) el.addEventListener('change', pintar);
+  pintar();
+  btn.addEventListener('click', async () => {
+    const i = info(); if (!i.mostrar) return;
+    if (!confirm('Quitar la clave de ' + i.nombre + '.\n\n' + (i.uso ? i.uso + '\n\n' : '') +
+        'Se borra del robot y se sustituye por un marcador en las copias del Historial: restaurar una versión que la usaba ' +
+        'pedirá volver a ponerla.\n\nEl robot se reiniciará (unos segundos). ¿Seguir?')) return;
+    btn.disabled = true; res.innerHTML = '<span class="ayuda">Quitando la clave y reiniciando el robot…</span>';
+    try {
+      const r = await fetch('/api/claves/quitar', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                   body: JSON.stringify({tarjeta: i.tarjeta, proveedor: i.proveedor})});
+      const d = await r.json();
+      res.innerHTML = (d.ok ? '<b class="bien">Clave quitada.</b> <span class="ayuda">Recargando…</span>'
+                            : '<b class="mal">' + esc(d.error || 'No se ha quitado la clave.') + '</b>') +
+        '<ol>' + (d.pasos || []).map(p => '<li>' + (p.ok ? '✔ ' : '✘ ') + esc(p.paso) + ': ' + esc(p.detalle) + '</li>').join('') + '</ol>';
+      if (d.ok) setTimeout(() => location.reload(), 4000);
+    } catch (e) { res.innerHTML = '<b class="mal">No se ha podido contactar con el panel.</b>'; }
+    finally { btn.disabled = false; }
+  });
+};
 const GRUPOS = {personalidad: ['prompt'], tiempo: ['ciudad'], voz: ['motor', 'voz', 'velocidad']};
 const NOMBRE_GRUPO = {personalidad: 'Personalidad', tiempo: 'Tiempo', voz: 'Voz'};
 const valores = () => ({prompt: f.elements.prompt.value, ciudad: f.elements.ciudad.value, motor: f.elements.motor.value,
@@ -1368,11 +1459,18 @@ if (dc) {
     cMod.value = elegir || p.defecto;
     cOtro.hidden = cMod.value !== '__otro__';
   }
+  const cOl = document.getElementById('c-ollama'), cOlUrl = document.getElementById('c-ollama-url'),
+        cOlVer = document.getElementById('c-ollama-ver'), cOlRes = document.getElementById('c-ollama-res'),
+        cClaveB = document.getElementById('c-clave-bloque');
+  const esOllama = () => cProv.value === 'ollama';
   function pintarProveedor(pid) {
     const p = dc.proveedores[pid]; if (!p) return;
     const k = p.clave;
+    const o = pid === 'ollama';
+    cOl.hidden = !o; cClaveB.hidden = o;
+    if (o && !cOlUrl.value) cOlUrl.value = p.url || dc.ollama_sugerida || '';
     cClave.value = '';
-    cClave.required = !k.configurada;
+    cClave.required = !o && !k.configurada;
     cClave.placeholder = k.configurada ? ('Guardada: ••••' + (k.ultimos4 || '') + ' (' + k.longitud + ' caracteres). Déjalo vacío para mantenerla')
                                        : 'Obligatoria: este proveedor aún no tiene clave guardada';
     document.getElementById('c-nota').textContent = p.nota || '';
@@ -1383,22 +1481,47 @@ if (dc) {
     cPrueba.textContent = ''; cRes.textContent = '';
   }
   const pasosHtml = (pasos) => '<ol>' + (pasos || []).map(p => '<li>' + (p.ok ? '✔ ' : '✘ ') + esc(p.paso) + ': ' + esc(p.detalle) + '</li>').join('') + '</ol>';
-  const cuerpo = () => JSON.stringify({proveedor: cProv.value, modelo: modeloElegido(), clave: cClave.value.trim() || null});
+  const cuerpo = () => JSON.stringify(esOllama() ? {proveedor: 'ollama', modelo: modeloElegido(), url: cOlUrl.value.trim()}
+                                                 : {proveedor: cProv.value, modelo: modeloElegido(), clave: cClave.value.trim() || null});
+  // [8] «Ver modelos» de tu Ollama (solo lectura: /api/version y /api/tags)
+  cOlVer.addEventListener('click', async () => {
+    cOlVer.disabled = true; cOlRes.textContent = 'Preguntando a tu Ollama…';
+    try {
+      const r = await fetch('/api/cerebro/ollama/modelos', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                            body: JSON.stringify({url: cOlUrl.value.trim()})});
+      const d = await r.json();
+      if (!d.ok) { cOlRes.innerHTML = '<span class="mal">' + esc(d.error || d.detalle || 'No responde.') + '</span>'; return; }
+      if (d.url) cOlUrl.value = d.url;
+      cuenta.ollama = (d.modelos || []).map(m => m.nombre);
+      const antes = modeloElegido(); rellenarModelos('ollama', antes);
+      cOlRes.innerHTML = '<span class="bien">' + esc(d.detalle) + '</span>' + (d.modelos && d.modelos.length
+        ? '<div class="ayuda">' + d.modelos.map(m => esc(m.nombre) + ' (' + esc(m.tam) + ')').join(' · ') + '</div>'
+        : '<div class="ayuda">No tiene modelos de chat: en ese equipo, <span class="mono">ollama pull qwen3:4b</span> (o el que quieras).</div>')
+        + (d.aviso ? '<div class="ayuda">' + esc(d.aviso) + '</div>' : '');
+    } catch (e) { cOlRes.innerHTML = '<span class="mal">Error de comunicación con el panel.</span>'; }
+    finally { cOlVer.disabled = false; }
+  });
   const comprobarModelo = () => { if (!modeloElegido()) { cPrueba.innerHTML = '<span class="mal">Escribe el ID del modelo.</span>'; return false; } return true; };
 
   cProv.addEventListener('change', () => pintarProveedor(cProv.value));
+  window.latiddoQuitar('c', () => {
+    const p = dc.proveedores[cProv.value] || {};
+    return {mostrar: !!(p.clave && p.clave.configurada), tarjeta: 'cerebro', proveedor: cProv.value, nombre: p.nombre,
+            uso: cProv.value === dc.actual ? 'Es el cerebro en uso: el robot se quedará SIN CEREBRO (contestará «Todavía no tengo cerebro…») hasta que elijas otro.' : ''};
+  }, [cProv]);
   cMod.addEventListener('change', () => { cOtro.hidden = cMod.value !== '__otro__'; if (!cOtro.hidden) cOtro.focus(); });
 
   cProbar.addEventListener('click', async () => {
     if (!comprobarModelo()) return;
-    cProbar.disabled = true; cPrueba.textContent = 'Probando con ' + dc.proveedores[cProv.value].nombre + '…';
+    cProbar.disabled = true; cPrueba.textContent = 'Probando con ' + dc.proveedores[cProv.value].nombre
+      + (esOllama() ? '… (en CPU puede tardar un par de minutos)' : '…');
     try {
       const r = await fetch('/api/cerebro/probar', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: cuerpo()});
       const d = await r.json();
       if (d.error) throw new Error(d.error);
       if (d.modelos_cuenta && d.modelos_cuenta.length) { const m = modeloElegido(); cuenta[cProv.value] = d.modelos_cuenta;
         rellenarModelos(cProv.value, m); if (cMod.value !== m) { cMod.value = '__otro__'; cOtro.hidden = false; cOtro.value = m; } }
-      cPrueba.innerHTML = (d.ok ? '<span class="bien">Clave y modelo OK.</span>' + (d.respuesta ? ' Respuesta: «' + esc(d.respuesta) + '»' : '')
+      cPrueba.innerHTML = (d.ok ? '<span class="bien">' + (esOllama() ? 'Ollama y modelo OK.' : 'Clave y modelo OK.') + '</span>' + (d.respuesta ? ' Respuesta: «' + esc(d.respuesta) + '»' : '')
                                 : '<span class="mal">No vale: no se guardaría.</span>') + pasosHtml(d.pasos) + '<div class="ayuda">No se ha guardado nada.</div>';
     } catch (e) {
       cPrueba.innerHTML = '<span class="mal">' + esc(e.message || 'Error de comunicación con el panel.') + '</span>';
@@ -1409,7 +1532,9 @@ if (dc) {
     ev.preventDefault();
     if (!comprobarModelo()) return;
     const nombre = dc.proveedores[cProv.value].nombre;
-    let aviso = 'Cambiar el cerebro a ' + nombre + ' · ' + modeloElegido() + '.\n\nPrimero se valida la clave con una llamada real; si pasa, se reinicia el robot unos segundos.';
+    let aviso = 'Cambiar el cerebro a ' + nombre + ' · ' + modeloElegido() + '.\n\n' + (esOllama()
+      ? 'Primero se prueba tu Ollama con llamadas reales (en CPU puede tardar minutos); si pasa, se reinicia el robot unos segundos.'
+      : 'Primero se valida la clave con una llamada real; si pasa, se reinicia el robot unos segundos.');
     try {
       const e = await (await fetch('/api/estado')).json();
       if (e.segundos_desde_actividad != null && e.segundos_desde_actividad < 60)
@@ -1468,6 +1593,11 @@ if (dO) {
                        : 'Sin clave guardada para ' + p.nombre + ': escríbela' + (p.clave_cerebro.configurada ? ' o usa la del Cerebro.' : '.'));
     oClaveEst.className = 'ayuda' + (k.configurada && !oMisma.checked ? ' bien' : '');
   }
+  window.latiddoQuitar('o', () => {
+    const p = dO.proveedores[oProv.value] || {};
+    return {mostrar: !!(p.clave && p.clave.configurada), tarjeta: 'oido', proveedor: oProv.value, nombre: p.nombre,
+            uso: dO.actual === 'nube' && dO.proveedor === oProv.value ? 'Es el oído en uso: el robot volverá al oído local (Vosk).' : ''};
+  }, [oProv]);
   function pintarProveedorO() {
     const p = dO.proveedores[oProv.value]; if (!p) return;
     oMod.innerHTML = '';
@@ -1579,6 +1709,8 @@ if (dm) {
     mPrueba.textContent = ''; mRes.textContent = '';
   }
   for (const r of fm.querySelectorAll('input[name=modo]')) r.addEventListener('change', pintarModo);
+  window.latiddoQuitar('m', () => ({mostrar: !!(dm.clave_mem0 && dm.clave_mem0.configurada), tarjeta: 'memoria', proveedor: null, nombre: 'Mem0',
+    uso: dm.actual === 'nube' ? 'Es la memoria en uso: la memoria pasará a Off.' : ''}), []);
 
   mProbar.addEventListener('click', async () => {
     if (!modo()) return;
@@ -1767,6 +1899,30 @@ temaBtn.addEventListener('click', () => {
   pintarTema();
 });
 pintarTema();
+
+// ---------------------------------------------------------------- [9] Conectar tu robot
+(() => {
+  const url = document.getElementById('ota-url'), btn = document.getElementById('ota-copiar'), est = document.getElementById('ota-estado');
+  if (btn) btn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(url.value); }
+    catch (_) { url.select(); document.execCommand('copy'); }  // http en la red de casa: sin portapapeles «seguro»
+    btn.textContent = 'Copiada'; setTimeout(() => { btn.textContent = 'Copiar'; }, 2000);
+  });
+  const hace = s => s < 90 ? 'hace unos segundos' : s < 5400 ? 'hace ' + Math.round(s / 60) + ' min'
+    : s < 172800 ? 'hace ' + Math.round(s / 3600) + ' h' : 'hace ' + Math.round(s / 86400) + ' días';
+  async function estado() {
+    if (!est) return;
+    try {
+      const d = await (await fetch('/api/robot/conexion')).json();
+      if (d.conectado_ahora) est.innerHTML = '<span class="badge si">conectado</span> Hay un robot conectado ahora.';
+      else if (d.segundos != null) est.innerHTML = '<span class="badge si">conectado</span> Un robot se conectó ' + esc(hace(d.segundos)) + '.';
+      else if (d.conectado_ahora === false) est.innerHTML = '<span class="badge off">sin conectar</span> Aún no se ha conectado ningún robot'
+        + ' (en los últimos ' + esc(d.ventana_dias || 7) + ' días). Sigue los pasos de abajo.';
+      else est.textContent = 'No se ha podido comprobar si se ha conectado algún robot.';
+    } catch (_) { est.textContent = 'No se ha podido comprobar si se ha conectado algún robot.'; }
+  }
+  estado(); setInterval(estado, 30000);
+})();
 </script>"""
 
 
@@ -1912,6 +2068,18 @@ def _aplicador() -> httpx.Client:
     return httpx.Client(base_url=APLICADOR, headers={"X-Latiddo-Token": TOKEN_APLICADOR}, timeout=180)
 
 
+@app.get("/api/robot/conexion")
+def api_robot_conexion():
+    """[9] {conectado_ahora, segundos, ventana_dias} del aplicador (solo horas del log, nunca el dispositivo)."""
+    try:
+        with _aplicador() as c:
+            c.timeout = 10
+            d = c.get("/robot/conexion").json()
+        return JSONResponse({k: d.get(k) for k in ("conectado_ahora", "segundos", "ventana_dias")})
+    except Exception as exc:
+        return JSONResponse({"conectado_ahora": None, "segundos": None, "error": type(exc).__name__}, status_code=503)
+
+
 @app.get("/api/estado")
 def api_estado():
     try:
@@ -2009,10 +2177,77 @@ def api_cerebro():
         return JSONResponse({"error": type(exc).__name__}, status_code=503)
 
 
+async def _peticion_ollama(request: Request):
+    """[8] (base, modelo|None, cfg) de una petición de Ollama, o ErrorEdicion. Nunca hay clave."""
+    try:
+        d = await request.json()
+        assert isinstance(d, dict)
+    except Exception:
+        raise ErrorEdicion("Petición mal formada.")
+    base = ol.normalizar_url(d.get("url"))
+    modelo = d.get("modelo")
+    if modelo is not None:
+        base, modelo = ol.normalizar(base, modelo)
+    cfg, _ = load_config()
+    b = (cfg.get("LLM") or {}).get(ol.BLOQUE)
+    if b is not None and not ol._bloque_ok(b):
+        raise ErrorEdicion(f"El bloque LLM.{ol.BLOQUE} se ha editado a mano; el panel no lo usa.")
+    return base, modelo, cfg
+
+
+def _aviso_hardware_ollama(base: str, cfg: dict) -> str:
+    """Aviso (no bloquea) si Ollama está en ESTE equipo y la CPU no tiene AVX2 o no hay GPU."""
+    if base.split("://", 1)[1].split(":", 1)[0] != (urlparse(url_ota(cfg)).hostname or "-"):
+        return "Ollama está en otro equipo: «Probar» dirá si corre en GPU o en CPU."
+    falta = [x for x, hay in (("AVX2", validacion_ollama.tiene_avx2()), ("GPU", (hardware() or {}).get("gpu"))) if hay is False]
+    return (f"Este equipo no tiene {' ni '.join(falta)}: irá lento y puede fallar con herramientas." if falta
+            else "Ollama está en este equipo.")
+
+
+@app.post("/api/cerebro/ollama/modelos")
+async def api_cerebro_ollama_modelos(request: Request):
+    """[8] Modelos de tu Ollama (solo lectura: /api/version y /api/tags). No guarda nada."""
+    if (err := _check_json_origen(request)):
+        return err
+    try:
+        base, _m, cfg = await _peticion_ollama(request)
+    except ErrorEdicion as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"No se ha podido leer la configuración ({type(exc).__name__})."}, status_code=503)
+    ok, det, version, lista = await validacion_ollama.modelos(base)
+    return JSONResponse({"ok": ok, "detalle": det, "version": version, "modelos": lista, "url": base,
+                         "aviso": _aviso_hardware_ollama(base, cfg) if ok else ""})
+
+
+async def _validar_ollama(request: Request):
+    """(base, modelo, resultado del paso 0) o JSONResponse de error."""
+    try:
+        base, modelo, cfg = await _peticion_ollama(request)
+        if modelo is None:
+            raise ErrorEdicion("Elige un modelo de tu Ollama (pulsa «Ver modelos»).")
+    except ErrorEdicion as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"No se ha podido leer la configuración ({type(exc).__name__})."}, status_code=503)
+    if _validando.locked():
+        return JSONResponse({"ok": False, "error": "Ya hay una prueba en curso."}, status_code=409)
+    async with _validando:
+        try:
+            res = await validacion_ollama.validar(base, modelo, urlparse(url_ota(cfg)).hostname or "")
+        except Exception as exc:
+            res = {"ok": False, "pasos": [{"paso": "0. Validar", "ok": False, "detalle": f"fallo inesperado ({type(exc).__name__})"}]}
+    res["modelos_cuenta"] = [m["nombre"] for m in res.pop("modelos", []) or []]
+    return base, modelo, res
+
+
 @app.post("/api/cerebro/probar")
 async def api_cerebro_probar(request: Request):
     if (err := _check_json_origen(request)):
         return err
+    if await _es_ollama(request):
+        r = await _validar_ollama(request)
+        return r if isinstance(r, JSONResponse) else JSONResponse(r[2])
     try:
         proveedor, modelo, tecleada, usar, _ = await _peticion_cerebro(request)
     except ErrorEdicion as exc:
@@ -2029,10 +2264,41 @@ async def api_cerebro_probar(request: Request):
     return JSONResponse(_tapar(res, usar))
 
 
+async def _es_ollama(request: Request) -> bool:
+    try:
+        d = await request.json()
+        return isinstance(d, dict) and d.get("proveedor") == "ollama"
+    except Exception:
+        return False
+
+
 @app.post("/api/cerebro/aplicar")
 async def api_cerebro_aplicar(request: Request):
     if (err := _check_json_origen(request)):
         return err
+    if await _es_ollama(request):  # [8] mismo camino, sin clave: paso 0 contra TU Ollama y el aplicador escribe el bloque
+        r = await _validar_ollama(request)
+        if isinstance(r, JSONResponse):
+            return r
+        base, modelo, val = r
+        if not val["ok"]:
+            val["pasos"].append({"paso": "Resultado", "ok": False, "detalle": "no se ha guardado nada; el robot sigue como estaba"})
+            return JSONResponse({"ok": False, "pasos": val["pasos"]})
+        try:
+            async with httpx.AsyncClient(base_url=APLICADOR, headers={"X-Latiddo-Token": TOKEN_APLICADOR}, timeout=180) as c:
+                r2 = await c.post("/aplicar-cerebro", json={"proveedor": "ollama", "modelo": modelo, "url": base})
+                res = r2.json() if r2.headers.get("content-type", "").startswith("application/json") else {}
+        except Exception as exc:
+            return JSONResponse({"ok": False, "error": f"Aplicador no disponible ({type(exc).__name__})."}, status_code=503)
+        res = {k: v for k, v in (res if isinstance(res, dict) else {}).items() if k in _CAMPOS_APLICADOR}
+        res["pasos"] = val["pasos"] + (res.get("pasos") or [])
+        res.setdefault("ok", False)
+        try:
+            cfg, _ = load_config()
+            res["cerebro"] = cb.leer_cerebro(cfg)
+        except Exception:
+            pass
+        return JSONResponse(res, status_code=200 if r2.status_code == 200 else 502)
     try:
         proveedor, modelo, tecleada, usar, _ = await _peticion_cerebro(request)
     except ErrorEdicion as exc:
@@ -2316,6 +2582,39 @@ async def api_memoria_aplicar(request: Request):
     except Exception:
         pass
     return JSONResponse(_tapar(res, usar), status_code=200 if r.status_code == 200 else 502)
+
+
+_TARJETAS_CLAVE = ("cerebro", "oido", "memoria")
+
+
+@app.post("/api/claves/quitar")
+async def api_claves_quitar(request: Request):
+    """[12] Quitar la clave de un proveedor. Solo viajan la tarjeta y el id del proveedor; nunca la clave."""
+    if (err := _check_json_origen(request)):
+        return err
+    try:
+        body = await request.json()
+        tarjeta, proveedor = body.get("tarjeta"), body.get("proveedor")
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Petición no válida."}, status_code=400)
+    if tarjeta not in _TARJETAS_CLAVE or not (proveedor is None or (isinstance(proveedor, str) and len(proveedor) <= 40)):
+        return JSONResponse({"ok": False, "error": "Petición no válida."}, status_code=400)
+    try:
+        cfg, _ = load_config()
+        claves = [c for c in [cb.clave_guardada(cfg, x) for x in cb.FUNCIONALES] + _claves_oido(cfg) + [mm.clave_guardada(cfg)] if c]
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"No se ha podido leer la configuración ({type(exc).__name__})."}, status_code=503)
+    if _validando.locked():
+        return JSONResponse({"ok": False, "error": "Hay una prueba en curso: espera a que termine."}, status_code=409)
+    try:
+        async with httpx.AsyncClient(base_url=APLICADOR, headers={"X-Latiddo-Token": TOKEN_APLICADOR}, timeout=180) as c:
+            r = await c.post("/quitar-clave", json={"tarjeta": tarjeta, "proveedor": proveedor})
+            res = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"Aplicador no disponible ({type(exc).__name__})."}, status_code=503)
+    res = {k: v for k, v in (res if isinstance(res, dict) else {}).items() if k in _CAMPOS_APLICADOR + ("en_uso",)}
+    res.setdefault("ok", False)
+    return JSONResponse(_tapar(res, *claves), status_code=200 if r.status_code == 200 else 502)
 
 
 @app.get("/api/memoria/ver")

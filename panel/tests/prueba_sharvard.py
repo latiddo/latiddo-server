@@ -87,7 +87,8 @@ for v in (V1, V2):
     esperado["TTS"]["OpenAITTS"]["voice"] = v
     ch = cambios(TEXTO, nuevo)
     caso(f"{v}: el YAML solo cambia en TTS.OpenAITTS.voice (y el módulo si no era Piper)", yaml.safe_load(nuevo) == esperado)
-    caso(f"{v}: diff de una sola línea de voz", any(l.startswith("+    voice: " + v) for l in ch)
+    ya = CFG["selected_module"].get("TTS") == "OpenAITTS" and CFG["TTS"]["OpenAITTS"].get("voice") == v  # ya puesta: sin diff
+    caso(f"{v}: diff de una sola línea de voz", (ch == [] if ya else any(l.startswith("+    voice: " + v) for l in ch))
          and all(re.match(r"[+-](    voice: |  TTS: )", l) for l in ch), str(ch))
 caso("Voz 2 con el motor Edge => rechazada", falla(edicion.preparar, TEXTO, *ARGS, "edge", V2))
 caso("Voz inventada «…-voz3» => rechazada", falla(edicion.preparar, TEXTO, *ARGS, "piper", "es_ES-sharvard-medium-voz3"))

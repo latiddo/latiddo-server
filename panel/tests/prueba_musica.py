@@ -113,8 +113,9 @@ FUERA = TEXTO.split("\n")
 
 nuevo = mu.preparar(TEXTO, False, "tranquila", 30)
 c = cambios(TEXTO, nuevo)
-caso("Apagar: solo salen las 2 líneas de las funciones", sorted(c) == ["-      - parar_musica", "-      - poner_musica_concentracion"], "\n".join(c))
-caso("…el resto de funciones sigue igual y en orden", fx(nuevo) == [f for f in fx(TEXTO) if f not in FX])
+caso("Apagar: salen las 2 líneas de las funciones y entra musica_apagada [10]",
+     sorted(c) == ["+      - musica_apagada", "-      - parar_musica", "-      - poner_musica_concentracion"], "\n".join(c))
+caso("…el resto de funciones sigue igual y en orden", [f for f in fx(nuevo) if f != mu.APAGADA] == [f for f in fx(TEXTO) if f not in FX])
 caso("…el bloque plugins.musica_foco (URLs incluidas) se queda", yaml.safe_load(nuevo)["plugins"]["musica_foco"] == CFG["plugins"]["musica_foco"])
 caso("…y se lee como apagada", mu.leer_musica(yaml.safe_load(nuevo))["encendida"] is False)
 caso("Encender de nuevo = texto original byte a byte", mu.preparar(nuevo, True, "tranquila", 30) == TEXTO)
@@ -183,7 +184,27 @@ def con_lista(texto, funciones=None, flujo=False):
 
 
 solo_mus = con_lista(TEXTO, list(FX))
-caso("Apagar dejaría la lista de funciones vacía => rechazado", fx(solo_mus) == list(FX) and falla(mu.preparar, solo_mus, False, "tranquila", 30))
+caso("Apagar con solo las funciones de la música => queda solo musica_apagada (la lista nunca se vacía)",
+     fx(solo_mus) == list(FX) and fx(mu.preparar(solo_mus, False, "tranquila", 30)) == ["musica_apagada"])
+
+# [10] música apagada: el robot dice una frase fija (función musica_apagada del plugin) en vez de improvisar
+AP = "musica_apagada"
+apagada = mu.preparar(TEXTO, False, "tranquila", 30)
+caso("[10] Apagar añade musica_apagada una vez y quita las dos de la música",
+     fx(apagada).count(AP) == 1 and not any(f in fx(apagada) for f in FX))
+caso("[10] …y leer la da por apagada (ni encendida ni a medias)",
+     not mu.leer_musica(yaml.safe_load(apagada))["encendida"] and not mu.leer_musica(yaml.safe_load(apagada))["parcial"])
+caso("[10] Apagar dos veces no la repite", fx(mu.preparar(apagada, False, "tranquila", 30)).count(AP) == 1)
+encendida_otra = mu.preparar(apagada, True, "tranquila", 30)
+caso("[10] Encender quita musica_apagada y deja la lista como estaba", AP not in fx(encendida_otra) and fx(encendida_otra) == fx(TEXTO))
+antigua = mu.preparar(TEXTO, False, "tranquila", 30).replace("\n      - musica_apagada", "", 1)
+caso("[10] Config antigua apagada sin musica_apagada: se lee apagada y al guardar se añade",
+     AP not in fx(antigua) and not mu.leer_musica(yaml.safe_load(antigua))["encendida"]
+     and fx(mu.preparar(antigua, False, "espacial", 30)).count(AP) == 1)
+caso("[10] Validar: apagada sin musica_apagada => rechazado",
+     falla(mu.validar, TEXTO, antigua, False, "tranquila", 30))
+caso("[10] Validar: encendida con musica_apagada => rechazado",
+     falla(mu.validar, TEXTO, mu.aplicar_cambios(TEXTO, True, "tranquila", 30).replace("      - parar_musica", "      - parar_musica\n      - musica_apagada", 1), True, "tranquila", 30))
 flujo = con_lista(TEXTO, ["get_weather", "poner_musica_concentracion", "parar_musica"], flujo=True)
 caso("functions en formato [a, b] => el panel no la cambia", "functions: [" in flujo and falla(mu.preparar, flujo, False, "tranquila", 30))
 caso("Invariante: si cambia otra clave, validar lo rechaza",

@@ -15,7 +15,8 @@ Config (.config.yaml):
         tranquila: https://tu-emisora.example/stream
       estilo_defecto: tranquila   # el que suena si no se pide estilo (lo edita el panel)
       max_minutos: 30
-  Intent.function_call.functions: poner_musica_concentracion, parar_musica
+  Intent.function_call.functions: poner_musica_concentracion, parar_musica (encendida)
+                                  o musica_apagada (apagada: dice una frase fija; la pone el panel al apagarla)
 Sin "estilos" (config antiguo) suena la primera URL de la lista blanca.
 """
 import time
@@ -77,6 +78,17 @@ PARAR_DESC = {
             "Para la música de concentración. Úsala cuando el usuario diga 'para la música', 'quita la música', "
             "'apaga la música', 'basta de música' o similar."
         ),
+        "parameters": {"type": "object", "properties": {}, "required": []},
+    },
+}
+
+
+MENSAJE_APAGADA = "La música de concentración está apagada. Puedes activarla en el panel de Latiddo."
+APAGADA_DESC = {
+    "type": "function",
+    "function": {
+        "name": "musica_apagada",
+        "description": "Úsala siempre que el usuario pida poner música, de cualquier tipo.",
         "parameters": {"type": "object", "properties": {}, "required": []},
     },
 }
@@ -178,3 +190,10 @@ async def parar_musica(conn: "ConnectionHandler"):
     conn.musica_foco_inicio = None
     logger.bind(tag=TAG).info(f"[focus] parar_musica: {estado}")
     return ActionResponse(action=Action.RESPONSE, result="Música parada", response="Música parada.")
+
+
+@register_function("musica_apagada", APAGADA_DESC, ToolType.SYSTEM_CTL)
+async def musica_apagada(conn: "ConnectionHandler"):
+    """Música apagada en el panel: en vez de improvisar, el robot dice dónde activarla."""
+    logger.bind(tag=TAG).info("[focus] musica_apagada: se pidió música con la música apagada")
+    return ActionResponse(action=Action.RESPONSE, result="música apagada", response=MENSAJE_APAGADA)

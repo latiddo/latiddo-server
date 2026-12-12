@@ -3,7 +3,8 @@
 El servidor de **Latiddo**, un robot de escritorio que conversa por voz. Corre en un ordenador de tu casa
 (Ubuntu o Linux Mint) en lugar de la nube de xiaozhi.me:
 
-- **tú eliges el cerebro** (Claude, OpenAI, Gemini, DeepSeek…) con tu propia clave;
+- **tú eliges el cerebro** (Claude, OpenAI, Gemini, DeepSeek…) con tu propia clave, o un **Ollama** que ya
+  tengas en casa;
 - **la memoria se queda en tu casa** y, con la voz y el oído locales, lo que dices no sale de ella salvo hacia el
   cerebro;
 - **todo en español**: la voz, el oído, el panel y las respuestas;
@@ -46,13 +47,34 @@ ellas hay que compilar el firmware con tu dirección en `CONFIG_OTA_URL`.
 ## Requisitos
 
 - Ubuntu 22.04 o posterior, o un derivado como Linux Mint 21 o posterior.
-- **Docker Engine con Compose v2**: `setup.sh` comprueba que estén, pero no los instala. Sigue la
-  [guía oficial](https://docs.docker.com/engine/install/ubuntu/); en Linux Mint usa el código de la versión de
-  Ubuntu en que se basa (`UBUNTU_CODENAME` en `/etc/os-release`). Después añade tu usuario al grupo docker con
-  `sudo usermod -aG docker $USER` y vuelve a iniciar sesión.
+- **Windows y macOS no están soportados por ahora.** Windows con WSL2 está previsto.
+- **Docker Engine con Compose v2**: `setup.sh` comprueba que estén, pero no los instala. Si falta, te muestra
+  estas mismas líneas ya rellenadas con los datos de tu sistema. Son las de la
+  [guía oficial](https://docs.docker.com/engine/install/ubuntu/); en Linux Mint, la línea `Suites` usa el código
+  de la versión de Ubuntu en que se basa (`UBUNTU_CODENAME`):
+
+      sudo apt update
+      sudo apt install -y ca-certificates curl
+      sudo install -m 0755 -d /etc/apt/keyrings
+      sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+      sudo chmod a+r /etc/apt/keyrings/docker.asc
+      sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+      Types: deb
+      URIs: https://download.docker.com/linux/ubuntu
+      Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+      Components: stable
+      Architectures: $(dpkg --print-architecture)
+      Signed-By: /etc/apt/keyrings/docker.asc
+      EOF
+      sudo apt update
+      sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+      sudo usermod -aG docker $USER
+
+  Después **cierra la sesión o reinicia el equipo**. En Linux Mint, cerrar la sesión no basta: reinicia.
 - `python3` y `curl`, que vienen de serie en Ubuntu y Mint.
 - Unos 2 GB libres en disco y 2 GB de RAM o más.
-- Libres los puertos 8000 (robot), 8001 (voz), 8003 (OTA) y 8090 (panel).
+- Libres los puertos 8000 (websocket del robot), 8003 (OTA) y 8090 (panel). Si alguno está ocupado, `setup.sh`
+  te dice qué programa lo usa y cómo elegir otro (ver «Cambiar de puerto»).
 - Internet durante la instalación, para descargar las imágenes, el modelo de Vosk y la voz.
 - **Reserva la IP del equipo en tu router** (DHCP estático o «reserva de dirección»). Si cambia, el robot no lo
   encuentra.
@@ -66,6 +88,9 @@ ellas hay que compilar el firmware con tu dirección en `CONFIG_OTA_URL`.
     cd latiddo
     bash setup.sh
 
+La instalación tarda **unos 15 minutos**, según tu conexión: la mayor parte es descargar la imagen del robot y
+construir el panel.
+
 `setup.sh` hace esto:
 
 1. Comprueba el equipo. Si falta algo, te dice cómo arreglarlo y se para.
@@ -74,7 +99,8 @@ ellas hay que compilar el firmware con tu dirección en `CONFIG_OTA_URL`.
    - la contraseña del panel, que solo se muestra una vez;
    - el token interno del panel;
    - la clave de la voz local.
-4. Crea `datos/robot/.config.yaml` a partir de `robot/plantillas/config.yaml.plantilla`, con la IP de tu equipo.
+4. Crea `datos/robot/.config.yaml` a partir de `robot/plantillas/config.yaml.plantilla`, con la IP de tu equipo
+   y los puertos.
 5. Construye el panel en tu equipo y arranca los cuatro contenedores. La primera vez tarda unos minutos más
    porque compila un ffmpeg mínimo para comprobar emisoras.
 6. Prepara la voz.
@@ -82,16 +108,31 @@ ellas hay que compilar el firmware con tu dirección en `CONFIG_OTA_URL`.
 Al terminar muestra la dirección del panel, el usuario, la contraseña y la **dirección OTA** del robot. **Apunta
 la contraseña**: no se guarda en ningún sitio. Para generar otra: `bash setup.sh --nueva-clave-panel`.
 
-Puedes repetir `bash setup.sh` cuando quieras. Nunca sobrescribe un `.env` o un `.config.yaml` que ya existan.
-Tus datos viven en `datos/` y `piper/voces/`; git no los sigue.
+Puedes repetir `bash setup.sh` cuando quieras. Nunca sobrescribe un `.env` o un `.config.yaml` que ya existan:
+solo pone al día en el `.config.yaml` la IP y los puertos (con una copia antes). Tus datos viven en `datos/` y
+`piper/voces/`; git no los sigue.
+
+### Cambiar de puerto
+
+Los puertos se guardan en `.env`. Para cambiar uno, pásalo al ejecutar `setup.sh`:
+
+    LATIDDO_PUERTO_PANEL=8091 bash setup.sh   # panel (8090 de serie)
+    LATIDDO_PUERTO_OTA=8013 bash setup.sh     # dirección OTA (8003)
+    LATIDDO_PUERTO_WS=8010 bash setup.sh      # websocket del robot (8000)
+
+Si cambias el de la OTA o el del websocket con el robot ya conectado, vuelve a ponerle su dirección OTA (ver
+«Conectar el robot»). La voz (Piper) no usa ningún puerto de tu equipo: el robot y el panel la ven por la red
+interna de Docker.
 
 ## Conectar el robot
 
-Necesitas la dirección OTA que te mostró `setup.sh`:
+Necesitas la dirección OTA que te mostró `setup.sh`. También la tienes en el panel, en la tarjeta **Conectar tu
+robot**, con un botón «Copiar», los pasos y si ya se ha conectado algún robot:
 
     http://<IP de tu equipo>:8003/xiaozhi/ota/
 
-**Con la barra final**: sin ella, el servidor contesta «no encontrado» (404).
+(8003, o el puerto OTA que hayas elegido.) **Con la barra final**: sin ella, el servidor contesta «no encontrado»
+(404).
 
 1. **Pon el robot en modo configuración wifi.** Si es nuevo o no encuentra su wifi, entra solo. Si no:
    - **placas DIY** (por ejemplo, la de protoboard): pulsa **BOOT** mientras arranca, antes de que se conecte;
@@ -146,17 +187,56 @@ Dónde crear la clave, en la web oficial de cada proveedor:
 
 - **Claude, OpenAI, Gemini y DeepSeek**: de pago, con tu cuenta. Para conversar por voz conviene un modelo
   rápido (por ejemplo, Claude Haiku).
+- **Ollama (tu equipo)**: un Ollama que ya tengas, en este equipo o en otro de casa (ver abajo). Sin clave y
+  sin coste por uso.
 - **Groq, plan gratis**:
   - **Para el oído**, recomendado y funciona hoy: elige Groq en la tarjeta **Oído**. Si Groq falla o se pasa
     del límite, esa frase la entiende Vosk en local.
   - **Para el cerebro, hoy no cabe en el plan gratis**: admite unos 8.000 tokens por minuto, menos de lo que
     ocupa una sola frase. Será viable cuando el firmware recorte sus herramientas.
 
+### Un Ollama que ya tienes
+
+En la tarjeta **Cerebro**, elige **Ollama (tu equipo)**:
+
+1. escribe su dirección, `http://<IP>:11434` (el panel te propone la de este equipo). **No uses `localhost`**:
+   dentro de Docker es el propio panel;
+2. pulsa «Ver modelos» y elige uno de los que ya tienes descargados (el panel no descarga modelos: en ese equipo,
+   `ollama pull <modelo>`);
+3. pulsa «Probar» y, si te convence, «Guardar y aplicar».
+
+Ollama solo atiende a su propio equipo salvo que lo arranques con `OLLAMA_HOST=0.0.0.0`. En Linux, con el
+servicio de Ollama:
+
+    sudo systemctl edit ollama
+    # añade:
+    #   [Service]
+    #   Environment="OLLAMA_HOST=0.0.0.0"
+    #   Environment="OLLAMA_CONTEXT_LENGTH=16384"
+    sudo systemctl restart ollama
+
+`OLLAMA_CONTEXT_LENGTH` hace falta porque cada frase del robot ocupa unos 9.000-13.000 tokens. Con un contexto
+más corto, Ollama recorta las instrucciones y las herramientas. Abre también el puerto 11434 en el cortafuegos de
+ese equipo, solo para tu red.
+
+«Probar» mide el tiempo de respuesta, comprueba que el modelo usa las herramientas (el robot las necesita para el
+tiempo, la música, el volumen…) y te dice si corre en GPU o en CPU. El panel **no te impide** usar un equipo
+modesto, pero avisa: **sin GPU (o sin AVX2) irá lento y puede fallar con las herramientas**. Si el modelo no
+admite herramientas, no se guarda.
+
+### Quitar una clave
+
+En las tarjetas **Cerebro**, **Oído** y **Memoria** (Mem0), «Quitar clave» borra la clave guardada, después de
+confirmarlo. Si era el proveedor en uso, el Cerebro pasa a «sin elegir» (el robot contesta «Todavía no tengo
+cerebro…»), el Oído vuelve a Vosk y la Memoria pasa a Off. Queda en el **Historial**. La clave también se borra
+de las copias del Historial: en su lugar queda la marca «clave quitada». Si restauras una versión que usaba esa
+clave, el panel te pedirá que la pongas antes otra vez.
+
 ## Qué sale de tu casa
 
 | Parte | Dónde se hace | Qué sale de tu casa |
 |---|---|---|
-| Cerebro | Siempre en el proveedor que elijas | Cada frase que dices (ya en texto), la conversación y la personalidad |
+| Cerebro | En el proveedor que elijas, o en tu Ollama | Cada frase que dices (ya en texto), la conversación y la personalidad. Con Ollama, nada |
 | Oído | En tu equipo con Vosk (por defecto), o en Groq si lo eliges | Con Groq, el audio de cada frase |
 | Voz | En tu equipo con Piper (por defecto), o en Microsoft si eliges EdgeTTS | Con EdgeTTS, el texto de cada respuesta |
 | Memoria | En tu equipo (`datos/robot/`). Viene apagada | Nada más: el resumen lo hace el cerebro que ya elegiste. Solo sale a Mem0 si eliges el modo «Nube» |
@@ -192,6 +272,9 @@ emisora rechazó la comprobación; puede que no suene en el robot».
 
 **Respeta las condiciones de la emisora**: algunas no permiten este uso o piden que se las cite.
 
+Con la música apagada, si le pides música el robot contesta «La música de concentración está apagada. Puedes
+activarla en el panel de Latiddo.».
+
 ## Problemas frecuentes
 
 **El robot no se conecta.**
@@ -200,8 +283,9 @@ emisora rechazó la comprobación; puede que no suene en el robot».
 - La IP: comprueba la del equipo con `hostname -I` y que coincide con la de la dirección OTA. Si ha cambiado,
   reserva la IP en el router (ver «Requisitos»).
 - La dirección OTA, con la barra final. Ábrela desde el navegador del móvil, en la misma red: si está bien,
-  contesta con un texto en chino que acaba en `ws://<IP>:8000/xiaozhi/v1/`. Si da 404, falta la barra.
-- El cortafuegos: los puertos **8000** y **8003** tienen que llegar desde tu red. Con ufw, ábrelos solo para
+  contesta «La dirección OTA funciona. El robot recibirá esta dirección de websocket:
+  ws://<IP>:8000/xiaozhi/v1/». Si da 404, falta la barra.
+- El cortafuegos: los puertos **8000** y **8003** (o los que hayas elegido) tienen que llegar desde tu red. Con ufw, ábrelos solo para
   la red local, por ejemplo `sudo ufw allow from 192.168.0.0/16 to any port 8000,8003 proto tcp` (ajústalo a tu
   red). Docker suele publicar sus puertos por delante de ufw, así que normalmente ufw no es el problema.
 
@@ -226,8 +310,8 @@ guardado y los posteriores. Solo funciona con el robot libre (sin conversación 
 
 Antes de instalarlo, ten en cuenta esto:
 
-- **Solo para tu red local.** El panel (8090), el robot (8000 y 8003) y la voz (8001) usan HTTP sin cifrar. No
-  abras esos puertos en el router ni los publiques en internet.
+- **Solo para tu red local.** El panel (8090) y el robot (8000 y 8003) usan HTTP sin cifrar. No abras esos
+  puertos en el router ni los publiques en internet. La voz (Piper) no publica ningún puerto.
 - **El componente «aplicador» tiene acceso al socket de Docker**, que equivale a ser root en el equipo:
   - está en una red interna sin puertos;
   - solo atiende al panel, con un token;
@@ -238,7 +322,8 @@ Antes de instalarlo, ten en cuenta esto:
 - **Claves:**
   - las de tus proveedores van en `datos/robot/.config.yaml` (permisos 640) y nunca vuelven al navegador;
   - el panel muestra solo sus 4 últimos caracteres;
-  - antes de cada cambio guarda una copia en `datos/robot/`, con permisos 600.
+  - antes de cada cambio guarda una copia en `datos/robot/`, con permisos 600;
+  - «Quitar clave» la borra también de esas copias.
 
 ## Uso diario
 
@@ -264,8 +349,8 @@ carpeta `latiddo`.
 ## Pruebas
 
     docker compose build latiddo-panel
-    bash panel/tests/correr_todas.sh          # panel: 13 baterías en contenedores desechables y sin red
-    bash robot/pruebas/correr.sh              # robot: sin_cerebro, [limite] y [oido]
+    bash panel/tests/correr_todas.sh          # panel: 16 baterías en contenedores desechables y sin red
+    bash robot/pruebas/correr.sh              # robot: sin_cerebro, [limite], [oido], OTA en español y música apagada
     python3 herramientas/prueba_detectores.py # detectores de secretos del pre-commit (gitleaks y comprobador)
 
 Las pruebas no tocan nada de lo que está en marcha:

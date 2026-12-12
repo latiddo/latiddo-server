@@ -14,12 +14,15 @@ algunos de los suyos dentro del contenedor, montados uno a uno. Licencia de esta
 | `openai.py` | `core/providers/llm/openai/openai.py` | `[limite]` | Si el cerebro responde 429 (límite de uso), el robot lo dice en voz en vez de quedarse callado. |
 | `plugin_executor.py` | `core/providers/tools/server_plugins/plugin_executor.py` | `[recorte]` | Sin funciones forzadas (calendario lunar y salida por intención): menos texto en cada petición al cerebro. |
 | `tts_base.py` | `core/providers/tts/base.py` | `[focus]` | Reproduce una emisora continua (`stream:<url>`) para la música de concentración, solo si la URL está en la lista blanca del config. |
-| `mem_local_short.py` | `core/providers/memory/mem_local_short/mem_local_short.py` | `[memfix]` | Memoria local corta: resumen en español, sin `temperature` y carga desde cero por dispositivo. |
+| `mem_local_short.py` | `core/providers/memory/mem_local_short/mem_local_short.py` | `[memfix]` | Memoria local corta: resumen en español, sin `temperature` y carga desde cero por dispositivo. Sin cerebro elegido (`sin_cerebro`), no guarda nada: así la frase «Todavía no tengo cerebro…» nunca acaba en la memoria. |
 | `get_weather.py` | `plugins_func/functions/get_weather.py` | — | El tiempo con Open-Meteo (sin clave), en español. |
+| `ota_handler.py` | `core/api/ota_handler.py` | `[ota-es]` | Lo que ves al abrir la URL OTA en el navegador sale en español (solo esos 2 textos). |
 
 Fuera de esta carpeta, y con la licencia del resto del repositorio:
 
 - `robot/plugins/musica_foco.py` (plugin nuevo, `plugins_func/functions/musica_foco.py`): música de concentración.
+  Con la música apagada, el panel deja solo su función `musica_apagada`, que contesta «La música de concentración
+  está apagada. Puedes activarla en el panel de Latiddo.».
 - `robot/proveedores/sin_cerebro/` (proveedor nuevo, `core/providers/llm/sin_cerebro`): instalación sin cerebro elegido.
 
 ## Diferencias con el original
@@ -32,4 +35,4 @@ original de la imagen fijada (generada al exportar). Para regenerar una a mano:
 
 ## Pruebas
 
-    bash robot/pruebas/correr.sh     # sin_cerebro, [limite] y [oido], en contenedores desechables
+    bash robot/pruebas/correr.sh     # sin_cerebro, [limite], [ota-es] y música apagada, y [oido], en contenedores desechables

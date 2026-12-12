@@ -333,7 +333,7 @@ cw = TestClient(web.app)
 html = cw.get("/", headers=AUT).text
 ed = html[html.index('<div class="editables">'):html.index('<details class="avanzado')]
 caso("Tarjeta Oído en el bloque central, tras Cerebro y antes de Memoria",
-     re.findall(r'id="(sec-[a-z]+)"', ed)[:6] == ["sec-personalidad", "sec-tiempo", "sec-voz", "sec-cerebro", "sec-oido", "sec-memoria"], re.findall(r'id="(sec-[a-z]+)"', ed))
+     re.findall(r'id="(sec-[a-z]+)"', ed)[:7] == ["sec-conectar", "sec-personalidad", "sec-tiempo", "sec-voz", "sec-cerebro", "sec-oido", "sec-memoria"], re.findall(r'id="(sec-[a-z]+)"', ed))
 sec = ed[ed.index('id="sec-oido"'):ed.index('id="sec-memoria"')]
 caso("Color propio (k-oido) y variable en ambos temas", 'class="card k-oido ancho" id="sec-oido"' in ed and html.count("--c-oido:") == 2)
 caso("Local por defecto marcado y Nube; Groq primero con «Plan gratis»; OpenAI «de pago»", "value='local' checked" in sec and "value='nube'" in sec

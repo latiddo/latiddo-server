@@ -83,7 +83,7 @@ caso("Groq: plan gratis + aviso exacto + prueba de herramienta", g["plan_gratis"
 caso("Gemini: plan gratis + aviso exacto, sin prueba extra", cb.FUNCIONALES["gemini"]["plan_gratis"] is True
      and cb.FUNCIONALES["gemini"]["aviso"] == AVISO_GEMINI and not cb.FUNCIONALES["gemini"].get("prueba_herramienta"))
 caso("Claude, OpenAI y DeepSeek sin etiqueta de plan gratis", not any(cb.FUNCIONALES[p].get("plan_gratis") for p in ("claude", "openai", "deepseek")))
-caso("Orden del catálogo: Groq tras DeepSeek y antes de Local", list(cb.PROVEEDORES) == ["claude", "openai", "gemini", "deepseek", "groq", "local"])
+caso("Orden del catálogo: Groq tras DeepSeek y antes de Ollama", list(cb.PROVEEDORES) == ["claude", "openai", "gemini", "deepseek", "groq", "ollama"])
 
 # =========================================================================== B. edicion
 print("B. Edición del config (copia en memoria del real)")
@@ -235,7 +235,7 @@ caso("Opción «Groq — Plan gratis»", re.search(r'<option value="groq">Groq �
 caso("Opción «Gemini (Google) — Plan gratis»", re.search(r'<option value="gemini">Gemini \(Google\) — Plan gratis</option>', html) is not None)
 caso("Claude sin «Plan gratis»", re.search(r'<option value="claude"[^>]*>[^<]*Plan gratis', html) is None)
 datos = json.loads(re.search(r'id="datos-cerebro">(.*?)</script>', html).group(1))
-caso("datos-cerebro: 5 proveedores con Groq, sin campos de clave", set(datos["proveedores"]) == {"claude", "openai", "gemini", "deepseek", "groq"}
+caso("datos-cerebro: 5 proveedores con Groq (+ Ollama [8]), sin campos de clave", set(datos["proveedores"]) == {"claude", "openai", "gemini", "deepseek", "groq", "ollama"}
      and all(set(p["clave"]) == {"configurada", "ultimos4", "longitud"} for p in datos["proveedores"].values()))
 caso("datos-cerebro: avisos exactos de Groq y Gemini", datos["proveedores"]["groq"]["aviso"] == AVISO_GROQ and datos["proveedores"]["gemini"]["aviso"] == AVISO_GEMINI
      and datos["proveedores"]["groq"]["plan_gratis"] and not datos["proveedores"]["claude"]["plan_gratis"])

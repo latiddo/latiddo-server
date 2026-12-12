@@ -116,10 +116,11 @@
       "nota": "Empresa de EE. UU. Según su documentación no guarda las conversaciones (solo hasta 30 días si hay errores o sospecha de abuso). Cada frase del robot le envía unos 9.000 tokens: la prueba comprueba que caben en el límite por minuto de tu cuenta."
     },
     {
-      "id": "local",
-      "nombre": "Local (Qwen / Ollama)",
-      "funcional": false,
-      "nota": "Fase de desarrollo: lento sin GPU/AVX2 en este servidor. No disponible."
+      "id": "ollama",
+      "nombre": "Ollama (tu equipo)",
+      "funcional": true,
+      "tipo": "ollama",
+      "nota": "Un Ollama que ya tienes en este equipo o en otro de casa. Sin clave y sin coste por uso; sin GPU (o sin AVX2) irá lento y puede fallar con las herramientas."
     }
   ]
 }

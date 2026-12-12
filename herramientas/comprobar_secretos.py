@@ -3,8 +3,8 @@
 
   1. Secretos REALES: busca, letra a letra, las claves de TU instalación en los archivos que se van a versionar.
   2. Formatos de clave de los proveedores que usa Latiddo (Anthropic —cualquier «sk-ant-…»—, OpenAI, Groq,
-     Tavily), aunque no sean tuyas. Las claves FALSAS de las pruebas (lista FALSAS, la misma que el allowlist
-     de .gitleaks.toml) no cuentan.
+     Tavily), aunque no sean tuyas. Sin excepciones: las pruebas usan textos que no tienen forma de clave
+     (CLAVE_FALSA_DE_PRUEBA_…).
 
   Secretos («fuentes»): por defecto los de esta instalación —datos/robot/.config.yaml y sus copias
   (.config.yaml.bak*), .env y piper/.env y sus copias—. Con --fuentes se dan otros archivos.
@@ -41,10 +41,6 @@ FORMAS = {
     "Groq": re.compile(_ANTES + r"gsk_[A-Za-z0-9]{40,}"),
     "Tavily": re.compile(_ANTES + r"tvly-(?:dev-|prod-)?[A-Za-z0-9]{24,}"),
 }
-# Claves FALSAS de las pruebas (no funcionan en ningún proveedor). Igual que el allowlist de .gitleaks.toml.
-FALSAS = [re.compile(x) for x in (r"gsk_(oido|cerebro|FALSA_prueba|prueba)[A-Za-z0-9_]*",
-                                  r"sk-(ant-prueba|oaiprueba|prueba|otra)[A-Za-z0-9_-]*",
-                                  r"prueba0piper0clave0de0ejemplo0+")]
 FUENTES_DEF = ["datos/robot/.config.yaml", "datos/robot/.config.yaml.bak*", ".env", ".env.bak*", ".env.*.bak*",
                "piper/.env", "piper/.env.bak*"]
 
@@ -178,8 +174,7 @@ def main():
         for n, ln in enumerate(lineas, 1):
             for forma, rx in FORMAS.items():
                 for m in rx.finditer(ln):
-                    if not any(f.search(m.group(0)) for f in FALSAS):
-                        hallazgos.append(f"  ✘ {nombre}:{n} tiene una clave con formato de {forma}")
+                    hallazgos.append(f"  ✘ {nombre}:{n} tiene una clave con formato de {forma}")
     if hallazgos:
         print(f"comprobar_secretos: {len(hallazgos)} hallazgos. NO se puede versionar:")
         print("\n".join(hallazgos))

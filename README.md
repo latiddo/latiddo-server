@@ -448,7 +448,7 @@ sudo rm -f /etc/systemd/system/ollama.service.d/latiddo.conf && sudo systemctl d
 docker compose build latiddo-panel
 bash panel/tests/correr_todas.sh          # panel: 17 baterías en contenedores desechables y sin red
 bash robot/pruebas/correr.sh              # robot: sin_cerebro, [limite], [oido], OTA en español y música apagada
-python3 herramientas/prueba_detectores.py # detectores de secretos del pre-commit (gitleaks y comprobador)
+python3 herramientas/prueba_detectores.py # detectores de secretos del pre-commit: gitleaks (reglas de serie y propias) y comprobador
 ```
 
 Las pruebas no tocan nada de lo que está en marcha:

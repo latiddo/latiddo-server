@@ -1,28 +1,40 @@
 #!/bin/sh
-# Antes de cada commit, DOS detectores independientes; se ejecutan siempre los dos y basta con que UNO
-# encuentre algo para que no haya commit:
-#   1. gitleaks (reglas de serie + las propias de .gitleaks.toml)
-#   2. herramientas/comprobar_secretos.py (las claves REALES de esta instalación, letra a letra, y los
+# Antes de cada commit, TRES pasadas independientes; se ejecutan siempre las tres y basta con que UNA encuentre
+# algo para que no haya commit:
+#   1. gitleaks con SOLO las reglas de serie (config temporal «[extend] useDefault = true»: NO carga .gitleaks.toml,
+#      así que nada de lo que diga ese archivo puede callarlas)
+#   2. gitleaks con las reglas propias de .gitleaks.toml (que también incluye las de serie)
+#   3. herramientas/comprobar_secretos.py (las claves REALES de esta instalación, letra a letra, y los
 #      formatos de clave de Anthropic, OpenAI, Groq y Tavily)
 # Se activa con:  git config core.hooksPath .githooks
 set -u
 R=$(git rev-parse --show-toplevel)
 GITLEAKS_IMG="ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"  # v8.30.1
 fallo=""
+SERIE=$(mktemp -d)
+trap 'rm -rf "$SERIE"' EXIT
+printf '[extend]\nuseDefault = true\n' > "$SERIE/serie.toml"
+chmod 755 "$SERIE"; chmod 644 "$SERIE/serie.toml"
 
-echo "pre-commit 1/2 · gitleaks"
-if command -v gitleaks >/dev/null 2>&1; then
-  gitleaks git --pre-commit --staged --redact --no-banner --config "$R/.gitleaks.toml" "$R" || fallo="$fallo gitleaks"
-elif command -v docker >/dev/null 2>&1; then
-  docker run --rm --network none -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$R:/repo" \
-    "$GITLEAKS_IMG" git --pre-commit --staged --redact --no-banner --config /repo/.gitleaks.toml /repo \
-    || fallo="$fallo gitleaks"
-else
-  echo "  no hay gitleaks (ni Docker para ejecutarlo). Instálalo antes de hacer commit." >&2
-  fallo="$fallo gitleaks(no-instalado)"
-fi
+gitleaks_pasada() {  # $1 = archivo de config (en el equipo)
+  if command -v gitleaks >/dev/null 2>&1; then
+    gitleaks git --pre-commit --staged --redact --no-banner --config "$1" "$R"
+  elif command -v docker >/dev/null 2>&1; then
+    docker run --rm --network none -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$R:/repo" -v "$1:/config.toml:ro" \
+      "$GITLEAKS_IMG" git --pre-commit --staged --redact --no-banner --config /config.toml /repo
+  else
+    echo "  no hay gitleaks (ni Docker para ejecutarlo). Instálalo antes de hacer commit." >&2
+    return 2
+  fi
+}
 
-echo "pre-commit 2/2 · comprobar_secretos"
+echo "pre-commit 1/3 · gitleaks, solo reglas de serie"
+gitleaks_pasada "$SERIE/serie.toml" || fallo="$fallo gitleaks(serie)"
+
+echo "pre-commit 2/3 · gitleaks, reglas propias (.gitleaks.toml)"
+gitleaks_pasada "$R/.gitleaks.toml" || fallo="$fallo gitleaks(propias)"
+
+echo "pre-commit 3/3 · comprobar_secretos"
 # Fuentes de secretos: las de la instalación (por defecto) o las de la config LOCAL de git (no se versiona):
 #   git config --add latiddo.fuente '/ruta/a/.config.yaml*'   ·   git config latiddo.publicos /ruta/config.yaml
 set -f

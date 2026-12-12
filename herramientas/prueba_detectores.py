@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Prueba de los detectores de secretos del pre-commit: gitleaks y comprobar_secretos, CADA UNO POR SU CUENTA,
-y el hook entero (.githooks/pre-commit) en un commit de verdad.
+"""Prueba de los detectores de secretos del pre-commit, CADA PASADA POR SU CUENTA, y el hook entero
+(.githooks/pre-commit) en un commit de verdad. Las pasadas: gitleaks con SOLO las reglas de serie (config
+temporal «[extend] useDefault = true», sin cargar .gitleaks.toml), gitleaks con las reglas propias
+(.gitleaks.toml) y comprobar_secretos.
 
 En un repositorio git temporal (copia del hook, de .gitleaks.toml y del comprobador) prepara para commit un
 archivo con una clave y comprueba que:
-  · gitleaks solo la para, · comprobar_secretos solo la para, · y `git commit` queda bloqueado.
+  · gitleaks con reglas propias la para, · comprobar_secretos la para, · `git commit` queda bloqueado
+  · y gitleaks con SOLO reglas de serie la para en los formatos que tienen regla de serie (SERIE_DETECTA): así se
+    sabe que esa pasada usa de verdad las reglas de serie y que nada la calla.
 Las claves son FALSAS, generadas al azar en cada ejecución con el formato real de cada proveedor (Anthropic
 —api03, admin01 y el formato «sk-ant-…» de otras claves—, OpenAI, Groq y Tavily), en tres contextos (YAML, .env y
-suelta). Nunca se guardan en el repositorio ni se imprimen. También comprueba lo contrario: las claves falsas de
-las pruebas del repositorio y un texto normal NO bloquean.
+suelta). Nunca se guardan en el repositorio ni se imprimen. También comprueba lo contrario: los textos de las
+pruebas del repositorio (CLAVE_FALSA_DE_PRUEBA_…) y un texto normal no los para NINGUNA pasada.
 
   --reales-de ARCHIVO...  además, las claves REALES de proveedor que haya en esos archivos (p. ej. tu
                           datos/robot/.config.yaml): mismas comprobaciones, sin imprimirlas nunca.
@@ -55,25 +59,36 @@ def falsas():
     }
 
 
+# Formatos que las reglas de SERIE de gitleaks v8.30 reconocen por sí solas (en los tres contextos). Groq, Tavily,
+# la clásica de OpenAI y otros formatos «sk-ant-…» no tienen regla de serie: para eso están las propias.
+SERIE_DETECTA = {"Anthropic api03", "Anthropic admin01", "OpenAI proyecto", "OpenAI cuenta de servicio"}
+
 CONTEXTOS = {
     "YAML": "LLM:\n  Proveedor:\n    api_key: {}\n",
     ".env": "CLAVE={}\n",
     "suelta": "{}\n",
 }
-# Deben PASAR: claves falsas de las pruebas del repositorio (allowlist) y texto normal.
+# Deben PASAR todas las pasadas: los textos de las pruebas del repositorio y texto normal (sin excepciones).
 INOCENTES = {
     "clave de prueba del repo (Claude)": "    api_key: CLAVE_FALSA_DE_PRUEBA_CLAUDE\n",
-    "clave de prueba del repo (Groq)": "    api_key: gsk_oido_" + "x" * 40 + "\n",
+    "clave de prueba del repo (Groq)": "    api_key: CLAVE_FALSA_DE_PRUEBA_GROQ\n",
     "texto normal": "El robot contesta en voz alta. sk-ant- es el prefijo de Anthropic.\n",
 }
 
 
-def gitleaks_cmd(repo):
+def gitleaks_cmd(repo, config):
+    """gitleaks sobre lo preparado para commit, con ESE archivo de config (nunca el que encuentre solo)."""
     base = ["git", "--pre-commit", "--staged", "--redact", "--no-banner"]
     if shutil.which("gitleaks"):
-        return ["gitleaks"] + base + ["--config", str(repo / ".gitleaks.toml"), str(repo)]
+        return ["gitleaks"] + base + ["--config", str(config), str(repo)]
     return ["docker", "run", "--rm", "--network", "none", "-u", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
-            "-v", f"{repo}:/repo", IMG] + base + ["--config", "/repo/.gitleaks.toml", "/repo"]
+            "-v", f"{repo}:/repo", "-v", f"{config}:/config.toml:ro", IMG] + base + ["--config", "/config.toml", "/repo"]
+
+
+def config_serie(tmp):
+    p = Path(tmp) / "serie.toml"
+    p.write_text("[extend]\nuseDefault = true\n")
+    return p
 
 
 def git(repo, *a, entrada=None):
@@ -97,11 +112,13 @@ def nuevo_repo(tmp, fuentes):
     return repo
 
 
-def caso(tmp, nombre, contenido, debe_parar, fuentes):
+def caso(tmp, nombre, contenido, debe_parar, fuentes, serie_debe=None):
+    """serie_debe: si la pasada de SOLO reglas de serie debe pararla (None = no se exige nada)."""
     repo = nuevo_repo(tmp, fuentes)
     (repo / "prueba.txt").write_text(contenido)
     git(repo, "add", "prueba.txt")
-    gl = subprocess.run(gitleaks_cmd(repo), capture_output=True, text=True).returncode != 0
+    gs = subprocess.run(gitleaks_cmd(repo, config_serie(tmp)), capture_output=True, text=True).returncode != 0
+    gl = subprocess.run(gitleaks_cmd(repo, repo / ".gitleaks.toml"), capture_output=True, text=True).returncode != 0
     args = ["python3", str(repo / "herramientas" / "comprobar_secretos.py"), "--staged"]
     if fuentes:
         args += ["--fuentes", *fuentes]
@@ -109,9 +126,13 @@ def caso(tmp, nombre, contenido, debe_parar, fuentes):
     hook = git(repo, "commit", "-q", "-m", "prueba").returncode != 0
     shutil.rmtree(repo, ignore_errors=True)
     ok = (gl, cs, hook) == ((True,) * 3 if debe_parar else (False,) * 3)
+    if not debe_parar:
+        ok = ok and not gs
+    elif serie_debe is not None:
+        ok = ok and gs == serie_debe
     marca = lambda b: "PARA" if b else "pasa"
-    print(f"  {'✔' if ok else '✘'} {nombre:<48} gitleaks {marca(gl)} · comprobador {marca(cs)} · commit "
-          f"{'bloqueado' if hook else 'hecho'}")
+    print(f"  {'✔' if ok else '✘'} {nombre:<48} serie {marca(gs)} · propias {marca(gl)} · comprobador {marca(cs)} · "
+          f"commit {'bloqueado' if hook else 'hecho'}")
     return ok
 
 
@@ -135,12 +156,14 @@ def main():
     fallos = total = 0
     with tempfile.TemporaryDirectory() as tmp:
         print(f"gitleaks: {'binario' if shutil.which('gitleaks') else 'Docker ' + IMG.split('@')[1][:19] + '…'}")
-        print("Claves FALSAS con formato real (deben PARAR los dos detectores y el commit):")
+        print("Claves FALSAS con formato real (deben PARAR las reglas propias, el comprobador y el commit; y las de "
+              "SERIE, en " + ", ".join(sorted(SERIE_DETECTA)) + "):")
         for prov, clave in falsas().items():
             for ctx, plantilla in CONTEXTOS.items():
                 total += 1
-                fallos += not caso(tmp, f"{prov} · {ctx}", plantilla.format(clave), True, [])
-        print("Claves de prueba del repositorio y texto normal (deben PASAR):")
+                fallos += not caso(tmp, f"{prov} · {ctx}", plantilla.format(clave), True, [],
+                                   serie_debe=True if prov in SERIE_DETECTA else None)
+        print("Textos de prueba del repositorio y texto normal (no los debe parar NINGUNA pasada):")
         for nombre, contenido in INOCENTES.items():
             total += 1
             fallos += not caso(tmp, nombre, contenido, False, [])

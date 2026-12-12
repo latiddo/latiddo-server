@@ -98,7 +98,9 @@ CODIGO_UBUNTU="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"   # en Linux Mint, el 
 comandos_docker() {  # los de la guía oficial (docs.docker.com/engine/install/ubuntu), ya con los datos de ESTE equipo
   local arq; arq=$(dpkg --print-architecture 2>/dev/null || echo amd64)
   printf '%s\n' \
-    "Instálalo desde el repositorio oficial de Docker. Copia y pega estas líneas en una terminal:" "" \
+    "Instálalo desde el repositorio oficial de Docker. Primero, en una terminal, esta línea sola:" "" \
+    "  sudo -v" "" \
+    "Escribe tu contraseña una vez; después puedes pegar el bloque entero:" "" \
     "  sudo apt update" \
     "  sudo apt install -y ca-certificates curl" \
     "  sudo install -m 0755 -d /etc/apt/keyrings" \

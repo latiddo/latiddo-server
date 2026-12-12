@@ -88,7 +88,13 @@ ellas hay que compilar el firmware con tu dirección en `CONFIG_OTA_URL`.
 
 **Si falta Docker**, `setup.sh` te muestra estas mismas líneas ya rellenadas con los datos de tu sistema. Son las
 de la [guía oficial](https://docs.docker.com/engine/install/ubuntu/); en Linux Mint, la línea `Suites` usa el
-código de la versión de Ubuntu en que se basa (`UBUNTU_CODENAME`):
+código de la versión de Ubuntu en que se basa (`UBUNTU_CODENAME`). Primero, esta línea sola:
+
+```bash
+sudo -v
+```
+
+Escribe tu contraseña una vez; después puedes pegar el bloque entero:
 
 ```bash
 sudo apt update

@@ -378,12 +378,14 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:10px 0 30px
 .err{background:var(--err-bg);border:1px solid var(--err-line);border-radius:12px;padding:18px 20px}
 label{display:block;font-size:13px;color:var(--muted);font-weight:600;margin:12px 0 5px}
 .card>label:first-of-type,.card form>label:first-child{margin-top:4px}
-textarea,input[type=text],input[type=number],input[type=password],select{width:100%;font:14px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--campo);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+textarea,input[type=text],input[type=number],input[type=password],input[type=url],select{width:100%;font:14px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--campo);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
 textarea{min-height:170px;resize:vertical}
 :focus-visible{outline:2px solid var(--c,var(--ink));outline-offset:2px}
 .fila{display:grid;grid-template-columns:2fr 1fr;gap:14px}
 .ayuda{font-size:12.5px;color:var(--muted);margin-top:4px}
-.fila-copiar{display:flex;gap:8px;align-items:center}.fila-copiar input{flex:1;min-width:0}
+.fila-copiar{display:flex;gap:8px;align-items:center}
+/* Música: cada URL ocupa todo el ancho de su columna (en móvil, de la tarjeta); title = URL entera */
+.k-musica fieldset.modos{min-width:0}.mu-url{display:block;margin:0 0 12px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-overflow:ellipsis}.fila-copiar input{flex:1;min-width:0}
 ol.pasos{margin:8px 0 0;padding-left:20px}ol.pasos li{margin:3px 0}
 .aviso-plan{font-size:12.5px;color:var(--ink);background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:8px;padding:6px 10px;margin-top:6px}
 .h-lista{list-style:none;margin:0;padding:0}.h-item{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;border-top:1px solid var(--line);padding:10px 0}.h-item:first-child{border-top:0}.h-item .h-txt{min-width:0;flex:1}.h-item button{flex:none}@media (max-width:600px){.h-item{flex-direction:column}.h-item button{align-self:flex-start}}
@@ -688,7 +690,7 @@ def tarjeta_musica(mus: dict) -> str:
             f"<div class='ayuda perfil-desc'>{E(emi['nombre'] if emi else 'sin emisora')} · {E(v['descripcion'])}</div>"
             f"<input type='url' class='mu-url' id='mu-url-{e}' data-e='{e}' maxlength='{mu.MAX_URL}' spellcheck='false' "
             f"placeholder='https://tu-emisora.example/stream' aria-label='URL de la emisora del estilo {E(v['nombre'])}' "
-            f"value='{E(emi['url'] if emi else '')}'>")
+            f"value='{E(emi['url'] if emi else '')}' title='{E(emi['url'] if emi else '')}'>")
     m = mus["max_minutos"]
     valor_m = str(int(m)) if m == int(m) else str(mu.DEFECTOS["max_minutos"])
     return f"""
@@ -1840,6 +1842,8 @@ if (dmu) {
   const muEst = () => (fm.querySelector('input[name=estilo]:checked') || {}).value;
   const muUrls = () => Object.fromEntries([...fm.querySelectorAll('.mu-url')].map(i => [i.dataset.e, i.value.trim()]));
   const texto = v => (v.encendida ? 'encendida' : 'apagada') + ' · ' + dmu.estilos[v.estilo] + ' · corte a los ' + v.max_minutos + ' min';
+  // title = URL entera (tooltip), también mientras se escribe
+  for (const i of fm.querySelectorAll('.mu-url')) i.addEventListener('input', () => { i.title = i.value; });
   fm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const m = Number(muMax.value);
@@ -1878,7 +1882,7 @@ if (dmu) {
       if (d.musica) {
         dmu.actual = {encendida: d.musica.encendida, estilo: d.musica.estilo, max_minutos: d.musica.max_minutos}; dmu.parcial = d.musica.parcial;
         dmu.urls = Object.fromEntries(Object.keys(dmu.estilos).map(e => [e, ((d.musica.emisoras || {})[e] || {}).url || '']));
-        for (const i of fm.querySelectorAll('.mu-url')) i.value = dmu.urls[i.dataset.e] || '';
+        for (const i of fm.querySelectorAll('.mu-url')) i.title = i.value = dmu.urls[i.dataset.e] || '';
         for (const s of fm.querySelectorAll('.mu-act')) s.hidden = s.dataset.e !== dmu.actual.estilo;
         document.getElementById('mu-actual').innerHTML = 'Actual: <b>' + esc(dmu.parcial ? 'a medias · ' + dmu.estilos[dmu.actual.estilo] + ' · corte a los ' + dmu.actual.max_minutos + ' min' : texto(dmu.actual)) + '</b>';
       }

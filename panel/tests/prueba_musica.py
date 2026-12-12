@@ -318,6 +318,19 @@ nav = re.search(r'<nav class="resumen".*?</nav>', html, re.S).group(0)
 caso("Las 4 tarjetas-resumen de arriba no cambian (ninguna de música)", "sec-musica" not in nav and len(re.findall(r'<a class="res ', nav)) == 4)
 caso("Cada estilo tiene su campo de URL con su emisora actual, en orden",
      re.findall(r"<input type='url' class='mu-url' id='mu-url-(\w+)'[^>]*value='([^']*)'", form) == list(zip(mu.ESTILOS, URLS)))
+caso("…y cada campo lleva title con su URL entera (tooltip)",
+     re.findall(r"id='mu-url-(\w+)'[^>]*value='([^']*)' title='([^']*)'", form) == [(e, u, u) for e, u in zip(mu.ESTILOS, URLS)])
+import copy  # noqa: E402
+_mq = copy.deepcopy(mu.leer_musica(CFG)); _mq["emisoras"]["espacial"]["url"] = "https://x.example/s?a=1&b='x'"
+_tq = web.tarjeta_musica(_mq)
+caso("…title y value escapados igual (& y comillas)",
+     "value='https://x.example/s?a=1&amp;b=&#x27;x&#x27;' title='https://x.example/s?a=1&amp;b=&#x27;x&#x27;'" in _tq)
+caso("CSS: los campos url ocupan el 100% como el resto de campos",
+     re.search(r"input\[type=password\],input\[type=url\],select\{width:100%", html) is not None)
+caso("CSS: .mu-url en bloque y el fieldset de Música sin ancho mínimo (no desborda la columna)",
+     ".k-musica fieldset.modos{min-width:0}" in html and re.search(r"\.mu-url\{display:block;", html) is not None)
+caso("JS: el title se actualiza al escribir y tras guardar",
+     "i.addEventListener('input', () => { i.title = i.value; })" in html and "i.title = i.value = dmu.urls[i.dataset.e]" in html)
 caso("Nota «Respeta las condiciones de la emisora.» bajo los estilos", "Respeta las condiciones de la emisora." in sec)
 caso("Un «Guardar y aplicar» coral en el formulario", '<button type="submit" class="aplicar" id="mu-guardar">Guardar y aplicar</button>' in form)
 d = json.loads(re.search(r'id="datos-musica">(.*?)</script>', html).group(1))

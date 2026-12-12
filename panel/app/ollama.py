@@ -32,13 +32,16 @@ EJEMPLO = "p. ej. http://192.168.0.50:11434"
 # archivo PROPIO (latiddo.conf) de ollama.service.d: systemd lee todos los .conf de esa carpeta, así que hace lo mismo
 # que override.conf sin pisar lo que ya tengas en él (p. ej. OLLAMA_MODELS). Primero «sudo -v» a solas.
 CONTEXTO = 16384
+ARCHIVO_RED = "/etc/systemd/system/ollama.service.d/latiddo.conf"
 COMANDOS_RED = (
     "sudo mkdir -p /etc/systemd/system/ollama.service.d",
     "printf '[Service]\\nEnvironment=\"OLLAMA_HOST=0.0.0.0\"\\nEnvironment=\"OLLAMA_CONTEXT_LENGTH=" + str(CONTEXTO) + "\"\\n' "
-    "| sudo tee /etc/systemd/system/ollama.service.d/latiddo.conf",
+    "| sudo tee " + ARCHIVO_RED,
     "sudo systemctl daemon-reload",
     "sudo systemctl restart ollama",
 )
+# Deshacerlo (mejora 21): Ollama vuelve a escuchar solo en su equipo y con su contexto de serie. Una sola línea.
+COMANDO_DESHACER = f"sudo rm -f {ARCHIVO_RED} && sudo systemctl daemon-reload && sudo systemctl restart ollama"
 
 
 def normalizar_url(u) -> str:

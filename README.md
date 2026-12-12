@@ -290,8 +290,18 @@ sudo systemctl restart ollama
 Van en un archivo propio (`latiddo.conf`), así no se pisa un `override.conf` que ya tengas.
 
 > [!WARNING]
-> Así Ollama queda accesible **sin contraseña** para cualquier equipo de la red de casa. No abras el puerto 11434 en
-> el router; en el cortafuegos de ese equipo, ábrelo solo para tu red.
+> **Mientras exista `/etc/systemd/system/ollama.service.d/latiddo.conf`**, Ollama queda accesible **sin contraseña**
+> para cualquier equipo de la red de casa. No abras el puerto 11434 en el router; en el cortafuegos de ese equipo,
+> ábrelo solo para tu red.
+
+**Para deshacerlo** (Ollama vuelve a escuchar solo en su equipo y con su contexto de serie), en ese equipo:
+
+```bash
+sudo rm -f /etc/systemd/system/ollama.service.d/latiddo.conf && sudo systemctl daemon-reload && sudo systemctl restart ollama
+```
+
+Después el robot ya no podrá usar ese Ollama: antes, elige otro cerebro en el panel. El comando también está en la
+tarjeta **Cerebro**, con su botón «Copiar».
 
 «Probar modelo» mide el tiempo de respuesta, comprueba que el modelo usa las herramientas (el robot las necesita para el
 tiempo, la música, el volumen…) y te dice si corre en GPU o en CPU. El panel **no te impide** usar un equipo
@@ -419,6 +429,15 @@ sudo rm -rf datos piper/voces .env
 Hace falta `sudo` porque el robot crea algunos archivos como root. Para liberar también el espacio de las
 imágenes, usa `docker compose down --rmi all` en lugar de `docker compose down`. Después ya puedes borrar la
 carpeta `latiddo`.
+
+**Si pusiste Ollama a escuchar en la red** (ver «Un Ollama que ya tienes»), deshazlo en el equipo de Ollama:
+
+```bash
+sudo rm -f /etc/systemd/system/ollama.service.d/latiddo.conf && sudo systemctl daemon-reload && sudo systemctl restart ollama
+```
+
+> ⚠️ Mientras exista ese archivo, Ollama queda accesible **sin contraseña** desde la red de casa, aunque ya no uses
+> Latiddo. Desinstalar Latiddo no lo quita: está en el equipo de Ollama, fuera de la carpeta `latiddo`.
 
 </details>
 

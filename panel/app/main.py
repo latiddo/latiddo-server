@@ -815,9 +815,13 @@ def tarjeta_cerebro(cer: dict, url_ota_txt: str = "") -> str:
             En el equipo de Ollama, primero esta línea sola:</div>
           <pre class="cmd">sudo -v</pre>
           <div class="ayuda">Escribe tu contraseña una vez; después puedes pegar el bloque entero:</div>
-          <div class="bloque-cmd"><pre class="cmd" id="c-ollama-cmd">{E(chr(10).join(ol.COMANDOS_RED))}</pre><button type="button" class="sec" id="c-ollama-copiar">Copiar</button></div>
-          <div class="ayuda">⚠ Así Ollama queda accesible <b>sin contraseña</b> para cualquier equipo de la red de casa. No abras el
-            puerto {ol.PUERTO} en el router; en el cortafuegos de ese equipo, ábrelo solo para tu red.</div></details>
+          <div class="bloque-cmd"><pre class="cmd" id="c-ollama-cmd">{E(chr(10).join(ol.COMANDOS_RED))}</pre><button type="button" class="sec" id="c-ollama-copiar" data-copiar="c-ollama-cmd">Copiar</button></div>
+          <div class="ayuda">⚠ Mientras exista <span class="mono" style="overflow-wrap:anywhere">{E(ol.ARCHIVO_RED)}</span>, Ollama queda accesible <b>sin contraseña</b>
+            para cualquier equipo de la red de casa. No abras el puerto {ol.PUERTO} en el router; en el cortafuegos de ese equipo,
+            ábrelo solo para tu red.</div>
+          <div class="ayuda" style="margin-top:10px"><b>Para deshacerlo</b> (Ollama vuelve a escuchar solo en su equipo y con su
+            contexto de serie; el robot dejará de poder usarlo, así que antes elige otro cerebro):</div>
+          <div class="bloque-cmd"><pre class="cmd" id="c-ollama-deshacer">{E(ol.COMANDO_DESHACER)}</pre><button type="button" class="sec" id="c-ollama-deshacer-copiar" data-copiar="c-ollama-deshacer">Copiar</button></div></details>
       </div>
       <div id="c-clave-bloque">
       <label for="c-clave">Clave de API</label>
@@ -1576,9 +1580,8 @@ if (dc) {
         AYUDA_MODELO = document.getElementById('c-modelo-ayuda').textContent,
         AYUDA_PROBAR_OLLAMA = 'Carga el modelo y hace una llamada como la del robot. Gratis. No guarda ni reinicia.';
   let ollamaLento = null;  // {url, modelo, aviso} de la última «Probar modelo» que salió lenta
-  const cOlCopiar = document.getElementById('c-ollama-copiar');
-  if (cOlCopiar) cOlCopiar.addEventListener('click', async () => {
-    const txt = document.getElementById('c-ollama-cmd').textContent;
+  for (const cOlCopiar of document.querySelectorAll('.cmd-ollama button[data-copiar]')) cOlCopiar.addEventListener('click', async () => {
+    const txt = document.getElementById(cOlCopiar.dataset.copiar).textContent;
     try { await navigator.clipboard.writeText(txt); }
     catch (_) {  // http en la red de casa: sin portapapeles «seguro»
       const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }

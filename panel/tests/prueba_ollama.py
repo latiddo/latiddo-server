@@ -254,8 +254,19 @@ caso("Bloque de comandos listo para copiar: mkdir, latiddo.conf con OLLAMA_HOST 
      and "ollama.service.d/latiddo.conf" in ol.COMANDOS_RED[1] and 'OLLAMA_HOST=0.0.0.0' in ol.COMANDOS_RED[1]
      and 'OLLAMA_CONTEXT_LENGTH=16384' in ol.COMANDOS_RED[1] and ol.COMANDOS_RED[2:] == ("sudo systemctl daemon-reload", "sudo systemctl restart ollama"))
 caso("…con «sudo -v» antes, a solas, botón Copiar y el aviso de «sin contraseña» en la red de casa",
-     '<pre class="cmd">sudo -v</pre>' in html and 'id="c-ollama-copiar">Copiar</button>' in html
-     and "sin contraseña</b> para cualquier equipo de la red de casa" in html and "No abras el\n            puerto 11434 en el router" in html)
+     '<pre class="cmd">sudo -v</pre>' in html and 'id="c-ollama-copiar" data-copiar="c-ollama-cmd">Copiar</button>' in html
+     and "sin contraseña</b>\n            para cualquier equipo de la red de casa" in html and "No abras el puerto 11434 en el router" in html)
+caso("…el aviso dice que dura MIENTRAS exista latiddo.conf", "⚠ Mientras exista <span class=\"mono\" style=\"overflow-wrap:anywhere\">/etc/systemd/system/ollama.service.d/latiddo.conf</span>, Ollama queda accesible <b>sin contraseña</b>" in html)
+_desh = re.search(r'<pre class="cmd" id="c-ollama-deshacer">(.*?)</pre>', html, re.S)
+caso("Mejora 21: comando para DESHACERLO, en una línea, con su botón Copiar",
+     _desh is not None and web.html.unescape(_desh.group(1)) == ol.COMANDO_DESHACER
+     == "sudo rm -f /etc/systemd/system/ollama.service.d/latiddo.conf && sudo systemctl daemon-reload && sudo systemctl restart ollama"
+     and 'id="c-ollama-deshacer-copiar" data-copiar="c-ollama-deshacer">Copiar</button>' in html)
+caso("…borra el MISMO archivo que crean los comandos y avisa de elegir antes otro cerebro",
+     ol.COMANDOS_RED[1].endswith("| sudo tee " + ol.ARCHIVO_RED) and ol.ARCHIVO_RED in ol.COMANDO_DESHACER
+     and "Para deshacerlo</b>" in html and "antes elige otro cerebro" in html)
+caso("JS: cada botón Copiar copia su propio bloque (data-copiar)", "document.querySelectorAll('.cmd-ollama button[data-copiar]')" in html
+     and "document.getElementById(cOlCopiar.dataset.copiar).textContent" in html)
 caso("…y explica el contexto con la cifra única (unos 13.000 tokens)", "OLLAMA_CONTEXT_LENGTH=16384</span>: cada frase envía unos\n            13.000 tokens" in html)
 caso("JS: con Ollama, «Probar modelo», ayuda propia y desplegable «Pulsa «Ver modelos»» (sin «Sugeridos» vacío)",
      "cProbar.textContent = o ? 'Probar modelo' : 'Probar clave y modelo';" in html

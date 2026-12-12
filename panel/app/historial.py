@@ -8,6 +8,9 @@
   reciente, con el config actual) y se marca como deducido.
 - Restaurar una copia = «volver a la versión de antes de ese guardado». Antes de escribir se avisa si
   la copia trae claves de API distintas de las actuales (solo DÓNDE, nunca el valor).
+- Eventos (12/12/2026): cambios que no tocan .config.yaml, como «Contraseña del panel cambiada». Son
+  .panel_evento_<sello>.json (600) sin copia: salen en la lista con su fecha, sin botón para volver (no hay
+  nada que restaurar) y NUNCA llevan la contraseña ni su huella. Se conservan los CONSERVAR_EVENTOS últimos.
 """
 
 import datetime
@@ -29,6 +32,9 @@ MAX_META = 20_000
 RESULTADOS = {"en_curso": "guardando…", "aplicado": "aplicado", "vuelta_atras": "no se aplicó (vuelta atrás automática)",
               "error": "no se completó"}
 DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+EVENTO_RE = re.compile(r"^\.panel_evento_(\d{8}-\d{6})(?:-(\d{1,3}))?\.json$")
+EVENTOS = {"clave_panel": "Contraseña del panel cambiada"}  # tipo -> texto (lista cerrada: nada libre)
+CONSERVAR_EVENTOS = 10
 
 
 def ruta_meta(backup: Path) -> Path:
@@ -220,6 +226,49 @@ def leer_meta(backup: Path):
             "restaurada_de": str(d.get("restaurada_de") or "")[:60] if d.get("restaurada_de") else ""}
 
 
+# --------------------------------------------------------------------------- eventos (sin copia)
+
+def escribir_evento(data: Path, tipo: str, ahora=None, conservar: int = CONSERVAR_EVENTOS) -> Path:
+    """Anota un evento de la lista cerrada EVENTOS (600, atómico) y deja solo los `conservar` más recientes."""
+    if tipo not in EVENTOS:
+        raise ValueError("tipo de evento desconocido")
+    ahora = ahora or datetime.datetime.now()
+    sello = ahora.strftime("%Y%m%d-%H%M%S")
+    destino, n = data / f".panel_evento_{sello}.json", 1
+    while destino.exists() or destino.is_symlink():  # dos en el mismo segundo
+        n += 1
+        destino = data / f".panel_evento_{sello}-{n}.json"
+    tmp = destino.with_name(destino.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump({"version": 1, "tipo": tipo, "fecha": ahora.isoformat(timespec="seconds")}, fh)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, destino)
+    for viejo in eventos(data)[conservar:]:
+        viejo["ruta"].unlink(missing_ok=True)
+    return destino
+
+
+def eventos(data: Path) -> list:
+    """[{ruta, fecha, tipo}] de los eventos válidos, del más reciente al más antiguo."""
+    out = []
+    for p in data.iterdir():
+        m = EVENTO_RE.match(p.name)
+        if not m or p.is_symlink() or not p.is_file() or p.stat().st_size > 1000:
+            continue
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            tipo = d.get("tipo") if isinstance(d, dict) else None
+        except (OSError, ValueError):
+            continue
+        if tipo in EVENTOS:
+            out.append({"ruta": p, "fecha": datetime.datetime.strptime(m.group(1), "%Y%m%d-%H%M%S"), "n": int(m.group(2) or 1),
+                        "tipo": tipo})
+    return sorted(out, key=lambda e: (e["fecha"], e["n"]), reverse=True)
+
+
 # --------------------------------------------------------------------------- lista
 
 def fecha_de(nombre: str):
@@ -273,5 +322,12 @@ def listar(data: Path, config: Path, ahora=None) -> list:
                     "tarjeta": (meta or {}).get("tarjeta", ""), "resultado": (meta or {}).get("resultado", ""),
                     "resultado_texto": RESULTADOS.get((meta or {}).get("resultado", ""), ""),
                     "restaurada_de": (meta or {}).get("restaurada_de", ""),
-                    "resumen": resumen, "deducido": deducido, "es_actual": t == actual})
+                    "resumen": resumen, "deducido": deducido, "es_actual": t == actual, "evento": False})
+    for e in eventos(data):
+        texto_ev = EVENTOS[e["tipo"]]
+        out.append({"copia": "", "fecha": fecha_legible(e["fecha"], ahora), "fecha_iso": e["fecha"].isoformat(),
+                    "tarjeta": texto_ev, "resultado": "aplicado", "resultado_texto": RESULTADOS["aplicado"],
+                    "restaurada_de": "", "resumen": [texto_ev], "deducido": False, "es_actual": False, "evento": True,
+                    "_orden": e["n"]})
+    out.sort(key=lambda x: (x["fecha_iso"], x.pop("_orden", 0)), reverse=True)  # mismo segundo: el evento antes
     return tapar_todo(out, *claves)

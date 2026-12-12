@@ -94,11 +94,11 @@ caso("MEDIO: Conectar, Personalidad, Tiempo, Voz, Cerebro, Oído, Memoria, Músi
 av = html[ini_av:html.index("</details>", ini_av)]
 caso("ABAJO: Avanzado plegable y CERRADO por defecto", re.match(r'<details class="avanzado k-gris" id="avanzado">', av) is not None and " open" not in av[:80])
 caso("Avanzado contiene Extensions, Escucha (VAD), Historial, Local (Ollama) + hardware, Estado y Acerca de",
-     re.findall(r'id="(sec-[a-z]+)"', av) == ["sec-extensions", "sec-vad", "sec-historial", "sec-local", "sec-estado", "sec-acerca"] and 'id="local"' in av and 'class="equipo"' in av)
+     re.findall(r'id="(sec-[a-z]+)"', av) == ["sec-extensions", "sec-vad", "sec-historial", "sec-clave", "sec-local", "sec-estado", "sec-acerca"] and 'id="local"' in av and 'class="equipo"' in av)
 av_sin_vad = av[:av.index('id="sec-vad"')] + av[av.index('id="sec-local"'):]
-caso("En Avanzado, el único formulario es el de Escucha (VAD); el resto, sin botones activos",
+caso("En Avanzado, los únicos formularios son Escucha (VAD) y Cambiar contraseña; el resto, sin botones activos",
      "<form" not in av_sin_vad and "<input" not in av_sin_vad and all("disabled" in b for b in re.findall(r"<button[^>]*>", av_sin_vad))
-     and av.count("<form") == 1)
+     and av.count("<form") == 2 and 'id="clave-form"' in av[av.index('id="sec-clave"'):av.index('id="sec-local"')])
 for campo in ("prompt", "ciudad", "motor", "voz", "velocidad"):
     caso(f"Campo «{campo}» asociado al formulario editar", re.search(rf'<(?:textarea|input|select)[^>]*id="{campo}"[^>]*form="editar"', html) is not None)
 gs = re.findall(r"<button([^>]*)>Guardar y aplicar</button>", html)

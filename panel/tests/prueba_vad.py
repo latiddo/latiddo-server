@@ -160,7 +160,7 @@ html = cw.get("/", headers=AUT).text
 ini = html.index('<details class="avanzado')
 av = html[ini:html.index("</details>", ini)]
 caso("Tarjeta «Escucha (VAD)» DENTRO de Avanzado (cerrado), entre Extensions e Historial",
-     re.findall(r'id="(sec-[a-z]+)"', av) == ["sec-extensions", "sec-vad", "sec-historial", "sec-local", "sec-estado", "sec-acerca"] and " open" not in av[:80]
+     re.findall(r'id="(sec-[a-z]+)"', av) == ["sec-extensions", "sec-vad", "sec-historial", "sec-clave", "sec-local", "sec-estado", "sec-acerca"] and " open" not in av[:80]
      and 'id="sec-vad"' not in html[:ini])
 sec = av[av.index('id="sec-vad"'):av.index('id="sec-historial"')]
 caso("3 perfiles como opciones; marcado el actual (Normal)",

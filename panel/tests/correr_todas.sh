@@ -32,7 +32,7 @@ docker run --rm --network none -u "$(id -u):$(id -g)" -v "$TMP/base:/b" -v "$T:/
 chmod 644 "$TMP/base/.config.yaml"; rm -f "$TMP/base/origen.yaml"; D=$TMP/base
 GRUPO=$(stat -c %g "$D/.config.yaml")
 mal=0
-for t in prueba_cerebro prueba_local prueba_extensions prueba_memoria prueba_rediseno prueba_vad prueba_sharvard prueba_musica prueba_rotacion prueba_groq prueba_historial prueba_oido prueba_acerca prueba_quitar_clave prueba_conectar prueba_ollama; do
+for t in prueba_cerebro prueba_local prueba_extensions prueba_memoria prueba_rediseno prueba_vad prueba_sharvard prueba_musica prueba_rotacion prueba_groq prueba_historial prueba_oido prueba_acerca prueba_quitar_clave prueba_conectar prueba_ollama prueba_clave_panel; do
   extra=""; [ $t = prueba_memoria ] && extra="-v $D/mem_local_short.py:/srv/xiaozhi-data/mem_local_short.py:ro"
   out=$(docker run --rm --network none --group-add "$GRUPO" -v "$D/.config.yaml:/srv/xiaozhi-data/.config.yaml:ro" $extra \
         -v "$T:/tests:ro" -e PYTHONPATH=/app "$IMG" python -W ignore /tests/$t.py 2>&1) || mal=1

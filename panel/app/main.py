@@ -39,6 +39,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from app import acerca as ac
+from app import clave_panel as cp
 from app import cerebro as cb
 from app import equipo as eqp
 from app import memoria as mm
@@ -90,9 +91,33 @@ _ICONOS_BYTES = {ruta: (ESTATICOS / f).read_bytes() for ruta, (f, _) in ICONOS_W
 RUTAS_SIN_AUTH = {"/salud", *ICONOS_WEB}
 
 
-def _clave_ok(usuario: str, clave: str) -> bool:
+_huella_archivo = {"firma": None, "huella": None}
+
+
+def _hash_vigente() -> str:
+    """La huella que manda: la de data/.clave_panel si existe y es válida (contraseña cambiada desde el panel, la
+    escribe el aplicador); si no, la de .env (LATIDDO_CLAVE_HASH, la de setup.sh). Se relee solo si el archivo cambia."""
+    ruta = DATA_DIR / cp.ARCHIVO
     try:
-        alg, it, salt, esperado = CLAVE_HASH.split(":")
+        st = os.lstat(ruta)
+    except OSError:
+        return CLAVE_HASH
+    firma = (st.st_ino, st.st_mtime_ns, st.st_size)
+    if firma != _huella_archivo["firma"]:
+        h = None
+        try:
+            if ruta.is_file() and not ruta.is_symlink() and st.st_size <= cp.MAX_ARCHIVO:
+                h = ruta.read_text(encoding="ascii").strip()
+        except (OSError, UnicodeDecodeError):
+            h = None
+        _huella_archivo.update(firma=firma, huella=h if cp.huella_valida(h) else None)
+    return _huella_archivo["huella"] or CLAVE_HASH
+
+
+def _clave_ok(usuario: str, clave: str) -> bool:
+    h = _hash_vigente()
+    try:
+        alg, it, salt, esperado = h.split(":")
         assert alg == "pbkdf2_sha256" and USUARIO
     except (ValueError, AssertionError):
         return False  # sin credenciales configuradas => nadie entra
@@ -456,6 +481,7 @@ ICONOS = {
     "estado": '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
     "historial": '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
     "acerca": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-5M12 8h.01"/>',
+    "candado": '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4M12 15v2"/>',
     "conectar": '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1"/>',
 }
 
@@ -1157,6 +1183,30 @@ def tarjeta_historial() -> str:
   </section>"""
 
 
+def tarjeta_clave() -> str:
+    """Cambiar la contraseña del panel (mejora 20): la web comprueba y calcula la huella; el aplicador la escribe."""
+    return f"""
+  <section class="card k-gris" id="sec-clave">{titulo("candado", "Cambiar contraseña", "del panel · el usuario sigue siendo el mismo")}
+    <div class="ayuda" style="margin:0 0 4px">Usuario: <b class="mono">{E(USUARIO)}</b> (no cambia). Mínimo {cp.MIN_LARGO} caracteres:
+      letras sin tildes ni «ñ», números, espacios o símbolos. Se guarda solo su huella (como hace <span class="mono">setup.sh</span>),
+      sin reiniciar el robot. Al cambiarla, el navegador te pedirá entrar de nuevo con la nueva.</div>
+    <form id="clave-form" autocomplete="on">
+      <input type="text" name="username" autocomplete="username" value="{E(USUARIO)}" hidden readonly>
+      <label for="cl-actual">Contraseña actual</label>
+      <input type="password" id="cl-actual" autocomplete="current-password" maxlength="{cp.MAX_LARGO}" required>
+      <label for="cl-nueva">Nueva contraseña</label>
+      <input type="password" id="cl-nueva" autocomplete="new-password" minlength="{cp.MIN_LARGO}" maxlength="{cp.MAX_LARGO}" required>
+      <label for="cl-repetir">Repite la nueva</label>
+      <input type="password" id="cl-repetir" autocomplete="new-password" minlength="{cp.MIN_LARGO}" maxlength="{cp.MAX_LARGO}" required>
+      <div class="acciones" style="margin-top:12px"><button type="submit" id="cl-cambiar">Cambiar contraseña</button></div>
+      <div class="resultado" id="cl-resultado" aria-live="polite"></div>
+    </form>
+    <div class="ayuda" style="margin:10px 0 0">¿La has olvidado? En el equipo del servidor, en la carpeta de Latiddo:
+      <span class="mono">bash setup.sh --nueva-clave-panel</span> genera otra y deja de valer la de aquí.
+      «Volver a esta versión» del historial no cambia la contraseña.</div>
+  </section>"""
+
+
 def tarjeta_local_hw(eq: dict, hw: dict) -> str:
     return f"""
   <section class="card k-gris" id="sec-local">{titulo("hardware", "Local (Ollama) y hardware", "en desarrollo")}
@@ -1237,11 +1287,12 @@ def render(s: dict, mtime, instaladas=None, campos=None, hw=None, cer=None, mem=
 </div>
 
 <details class="avanzado k-gris" id="avanzado">
-  <summary>{ico("avanzado")}<span>Avanzado</span><span class="sub">· extensions, escucha, historial, local y hardware, estado, acerca de</span><span class="flecha" aria-hidden="true">▾</span></summary>
+  <summary>{ico("avanzado")}<span>Avanzado</span><span class="sub">· extensions, escucha, historial, contraseña, local y hardware, estado, acerca de</span><span class="flecha" aria-hidden="true">▾</span></summary>
   <div class="av-cuerpo">
 {tarjeta_extensions(s, mus)}
 {tarjeta_vad(vad) if vad else ""}
 {tarjeta_historial()}
+{tarjeta_clave()}
 {tarjeta_local_hw(eqp.equipo(hw.get('gpu')), hw)}
 {tarjeta_estado(s, oid)}
 {tarjeta_acerca()}
@@ -1412,8 +1463,10 @@ async function cargarHistorial() {
     const d = await (await fetch('/api/historial')).json();
     if (!d.ok) { hLista.textContent = 'No se ha podido leer el historial' + (d.error ? ' (' + d.error + ')' : '') + '.'; return; }
     if (!d.entradas.length) { hLista.textContent = 'Aún no hay guardados del panel.'; return; }
-    hLista.innerHTML = '<ul class="h-lista">' + d.entradas.map((e, i) =>
-      '<li class="h-item"><div class="h-txt"><b>' + esc(e.fecha) + '</b>' + (e.tarjeta ? ' · ' + esc(e.tarjeta) : '') +
+    hLista.innerHTML = '<ul class="h-lista">' + d.entradas.map((e, i) => e.evento
+      ? '<li class="h-item"><div class="h-txt"><b>' + esc(e.fecha) + '</b> · ' + esc(e.tarjeta) +
+        '<div class="ayuda">Solo se anota que se cambió: la contraseña no se guarda ni se muestra. No hay versión a la que volver.</div></div></li>'
+      : '<li class="h-item"><div class="h-txt"><b>' + esc(e.fecha) + '</b>' + (e.tarjeta ? ' · ' + esc(e.tarjeta) : '') +
       (e.resultado && e.resultado !== 'aplicado' ? ' <span class="badge lento">' + esc(e.resultado_texto) + '</span>' : '') +
       '<div class="ayuda">Ese guardado cambió: ' + esc((e.resumen || []).join(' · ')) + (e.deducido ? ' <i>(deducido comparando copias)</i>' : '') + '</div></div>' +
       (e.es_actual ? '<button type="button" class="sec" disabled>Es la versión actual</button>'
@@ -1443,6 +1496,40 @@ async function volverA(e, boton, confirmarClaves = false) {
   hRes.innerHTML = titulo + hPasos(d.pasos) + (d.error ? '<div class="mal">' + esc(d.error) + '</div>' : '');
   await cargarHistorial();
 }
+// ---------------------------------------------------------------- Cambiar contraseña del panel
+const clForm = document.getElementById('clave-form');
+if (clForm) {
+  const clRes = document.getElementById('cl-resultado'), clBtn = document.getElementById('cl-cambiar');
+  const clCampo = (id) => document.getElementById(id);
+  const MIN_CLAVE = clCampo('cl-nueva').minLength || 10;
+  async function cambiarClave(confirmarComun) {
+    const actual = clCampo('cl-actual').value, nueva = clCampo('cl-nueva').value, repetir = clCampo('cl-repetir').value;
+    if (nueva !== repetir) { clRes.innerHTML = '<span class="mal">Las dos contraseñas nuevas no coinciden.</span>'; return; }
+    if (nueva.length < MIN_CLAVE) { clRes.innerHTML = '<span class="mal">La nueva contraseña debe tener al menos ' + MIN_CLAVE + ' caracteres.</span>'; return; }
+    clBtn.disabled = true; clRes.textContent = 'Comprobando y guardando…';
+    let d;
+    try {
+      const r = await fetch('/api/clave-panel', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                 body: JSON.stringify({actual, nueva, repetir, confirmar_comun: confirmarComun})});
+      d = await r.json();
+    } catch (_) { clBtn.disabled = false; clRes.innerHTML = '<span class="mal">No se ha podido contactar con el panel: no se ha cambiado nada.</span>'; return; }
+    clBtn.disabled = false;
+    if (d.comun && !confirmarComun) {
+      if (confirm(d.aviso + '\n\n¿Usarla de todas formas?')) return cambiarClave(true);
+      clRes.innerHTML = '<span class="ayuda">Cancelado: no se ha cambiado nada. Prueba con una más larga o menos previsible.</span>'; return;
+    }
+    if (!d.ok) {
+      if (d.campo === 'actual') { clCampo('cl-actual').value = ''; clCampo('cl-actual').focus(); }
+      clRes.innerHTML = '<span class="mal">' + esc(d.error || 'No se ha cambiado nada.') + '</span>'; return;
+    }
+    for (const id of ['cl-actual', 'cl-nueva', 'cl-repetir']) clCampo(id).value = '';
+    clBtn.disabled = true;
+    clRes.innerHTML = '<span class="bien">Contraseña cambiada.</span> El navegador te pedirá entrar de nuevo: usa la nueva.';
+    setTimeout(() => location.reload(), 2500);
+  }
+  clForm.addEventListener('submit', (ev) => { ev.preventDefault(); cambiarClave(false); });
+}
+
 if (hLista) {
   let hPedido = false;
   av.addEventListener('toggle', () => { if (av.open && !hPedido) { hPedido = true; cargarHistorial(); } });
@@ -2771,7 +2858,8 @@ async def api_vad_aplicar(request: Request):
 # La web solo pasa el NOMBRE de la copia (comprobado aquí y otra vez en el aplicador). Nada de claves.
 
 HIST_COPIA_RE = re.compile(r"^\.config\.yaml\.bak_panel_\d{8}-\d{6}$")
-_CAMPOS_HIST = ("copia", "fecha", "fecha_iso", "tarjeta", "resultado", "resultado_texto", "restaurada_de", "resumen", "deducido", "es_actual")
+_CAMPOS_HIST = ("copia", "fecha", "fecha_iso", "tarjeta", "resultado", "resultado_texto", "restaurada_de", "resumen", "deducido", "es_actual",
+                "evento")
 _CAMPOS_RESTAURAR = _CAMPOS_APLICADOR + ("sin_cambios", "necesita_confirmacion", "claves", "robot_ocupado")
 
 
@@ -2806,6 +2894,42 @@ async def api_historial_restaurar(request: Request):
     res = {k: v for k, v in (res if isinstance(res, dict) else {}).items() if k in _CAMPOS_RESTAURAR}
     res.setdefault("ok", False)
     return JSONResponse(res, status_code=200 if r.status_code == 200 else 502)
+
+
+# --------------------------------------------------------------------------- contraseña del panel (mejora 20)
+# La web comprueba la actual, valida la nueva y calcula la huella (la de setup.sh); al aplicador solo viaja la HUELLA,
+# que escribe en data/.clave_panel. La web la usa desde la siguiente petición (_hash_vigente). Nunca se registra.
+
+@app.post("/api/clave-panel")
+async def api_clave_panel(request: Request):
+    if (err := _check_json_origen(request)):
+        return err
+    try:
+        d = await request.json()
+        assert isinstance(d, dict)
+        actual, nueva, repetir, confirmar = d.get("actual"), d.get("nueva"), d.get("repetir"), d.get("confirmar_comun", False)
+        assert all(isinstance(x, str) and len(x) <= 1024 for x in (actual, nueva, repetir)) and isinstance(confirmar, bool)
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Petición mal formada."}, status_code=400)
+    if not await asyncio.to_thread(_clave_ok, USUARIO, actual):
+        await asyncio.sleep(1)  # frena las pruebas a ciegas desde una sesión abierta
+        return JSONResponse({"ok": False, "campo": "actual", "error": "La contraseña actual no es correcta: no se ha cambiado nada."})
+    if (error := cp.validar(nueva, repetir, actual)):
+        return JSONResponse({"ok": False, "campo": "nueva", "error": error})
+    if cp.es_comun(nueva, USUARIO) and not confirmar:
+        return JSONResponse({"ok": False, "comun": True, "aviso": cp.AVISO_COMUN})
+    huella = await asyncio.to_thread(cp.huella, nueva)
+    try:
+        async with httpx.AsyncClient(base_url=APLICADOR, headers={"X-Latiddo-Token": TOKEN_APLICADOR}, timeout=20) as c:
+            r = await c.post("/clave-panel", json={"huella": huella})
+            res = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"Aplicador no disponible ({type(exc).__name__}): no se ha cambiado nada."}, status_code=503)
+    res = res if isinstance(res, dict) else {}
+    if r.status_code != 200 or not res.get("ok"):
+        return JSONResponse({"ok": False, "error": "El aplicador no la ha guardado: sigue valiendo la actual."
+                             + (f" ({str(res.get('error'))[:120]})" if res.get("error") else "")}, status_code=502)
+    return JSONResponse({"ok": True, "historial": bool(res.get("historial")), "detalle": str(res.get("detalle") or "")[:200]})
 
 
 # --------------------------------------------------------------------------- música (Focus)

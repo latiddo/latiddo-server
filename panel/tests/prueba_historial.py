@@ -255,11 +255,11 @@ cw = TestClient(web.app)
 html = cw.get("/", headers=AUT).text
 ini_av = html.index('<details class="avanzado')
 av = html[ini_av:html.index("</details>", ini_av)]
-caso("Tarjeta «Historial de cambios» dentro de Avanzado, tras Escucha", re.findall(r'id="(sec-[a-z]+)"', av) == ["sec-extensions", "sec-vad", "sec-historial", "sec-local", "sec-estado", "sec-acerca"])
-seccion = av[av.index('id="sec-historial"'):av.index('id="sec-local"')]
+caso("Tarjeta «Historial de cambios» dentro de Avanzado, tras Escucha", re.findall(r'id="(sec-[a-z]+)"', av) == ["sec-extensions", "sec-vad", "sec-historial", "sec-clave", "sec-local", "sec-estado", "sec-acerca"])
+seccion = av[av.index('id="sec-historial"'):av.index('id="sec-clave"')]
 caso("La tarjeta no trae formularios ni botones en el HTML (los pinta el JS)", "<form" not in seccion and "<button" not in seccion and "<input" not in seccion)
 caso("Explica que cada versión es la de JUSTO ANTES y que hace falta el robot libre", "justo antes" in seccion and "robot libre" in seccion)
-caso("Resumen de Avanzado menciona historial", "escucha, historial, local" in html)
+caso("Resumen de Avanzado menciona historial", "escucha, historial, contraseña, local" in html)
 caso("JS: botón «Volver a esta versión» y confirmación de clave", "Volver a esta versión" in html and "necesita_confirmacion" in html and "no se muestra" in html)
 r = cw.get("/api/historial", headers=AUT)
 d = r.json()

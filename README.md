@@ -151,11 +151,30 @@ construir el panel.
 Al terminar muestra la dirección del panel, el usuario, la contraseña y la **dirección OTA** del robot.
 
 > [!IMPORTANT]
-> **Apunta la contraseña**: no se guarda en ningún sitio. Para generar otra: `bash setup.sh --nueva-clave-panel`.
+> **Apunta la contraseña**: no se guarda en ningún sitio. Puedes cambiarla por una tuya desde el panel (ver
+> [Cambiar la contraseña del panel](#cambiar-la-contraseña-del-panel)).
 
 Puedes repetir `bash setup.sh` cuando quieras. Nunca sobrescribe un `.env` o un `.config.yaml` que ya existan:
 solo pone al día en el `.config.yaml` la IP y los puertos (con una copia antes). Tus datos viven en `datos/` y
 `piper/voces/`; git no los sigue.
+
+### Cambiar la contraseña del panel
+
+En el panel, **Avanzado › Cambiar contraseña**:
+
+1. Escribe la contraseña actual y la nueva dos veces. La nueva tiene que tener **al menos 10 caracteres**: letras
+   sin tildes ni «ñ», números, espacios o símbolos. Si es muy común o fácil de adivinar, el panel te avisa y te
+   pregunta si quieres usarla igualmente.
+2. Pulsa **Cambiar contraseña**. El navegador te pedirá entrar otra vez: usa la nueva. El usuario no cambia
+   (`latiddo`).
+
+No se reinicia nada. Solo se guarda la huella de la contraseña (PBKDF2, la misma que usa `setup.sh`), en
+`datos/robot/.clave_panel`, y el **Historial de cambios** anota «Contraseña del panel cambiada», sin mostrarla.
+Volver a una versión anterior del historial no cambia la contraseña.
+
+> [!TIP]
+> **¿La has olvidado?** En el equipo, desde la carpeta `latiddo`, ejecuta `bash setup.sh --nueva-clave-panel`.
+> Genera otra contraseña, la muestra una vez y deja de valer la que pusiste desde el panel.
 
 ### Cambiar de puerto
 
@@ -345,7 +364,7 @@ activarla en el panel de Latiddo.».
 | **No te entiende bien** | En la tarjeta **Oído**, elige **Groq** (plan gratis, con tu clave). El audio de cada frase irá a Groq. |
 | **La voz tarda en salir** | En la tarjeta **Voz**, elige **EdgeTTS** (el texto irá a Microsoft), o usa un equipo con AVX2 (ver [Requisitos](#requisitos)). |
 | **Quieres deshacer un cambio** | En el panel, **Avanzado › Historial de cambios**: «Volver a esta versión» deshace ese guardado y los posteriores. Solo funciona con el robot libre (sin conversación y 60 s sin actividad). |
-| **Has perdido la contraseña del panel** | `bash setup.sh --nueva-clave-panel` |
+| **Has perdido la contraseña del panel** | `bash setup.sh --nueva-clave-panel`: genera otra, la muestra una vez y deja de valer la que pusiste desde el panel. Ver [Cambiar la contraseña del panel](#cambiar-la-contraseña-del-panel). |
 
 **Ver los registros:**
 
@@ -375,6 +394,8 @@ Antes de instalarlo, ten en cuenta esto:
   - el panel muestra solo sus 4 últimos caracteres;
   - antes de cada cambio guarda una copia en `datos/robot/`, con permisos 600;
   - «Quitar clave» la borra también de esas copias.
+- **La contraseña del panel** no se guarda en ningún sitio: solo su huella (PBKDF2-SHA256 con 300.000 vueltas),
+  en `.env` y, si la cambias desde el panel, en `datos/robot/.clave_panel` (permisos 640).
 
 ## Uso diario
 
@@ -409,7 +430,7 @@ carpeta `latiddo`.
 
 ```bash
 docker compose build latiddo-panel
-bash panel/tests/correr_todas.sh          # panel: 16 baterías en contenedores desechables y sin red
+bash panel/tests/correr_todas.sh          # panel: 17 baterías en contenedores desechables y sin red
 bash robot/pruebas/correr.sh              # robot: sin_cerebro, [limite], [oido], OTA en español y música apagada
 python3 herramientas/prueba_detectores.py # detectores de secretos del pre-commit (gitleaks y comprobador)
 ```

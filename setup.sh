@@ -2,7 +2,8 @@
 # Latiddo · instalación del servidor (Ubuntu y derivados, p. ej. Linux Mint).
 #
 # Uso:  bash setup.sh                     instala o completa lo que falte (se puede repetir sin miedo)
-#       bash setup.sh --nueva-clave-panel genera otra contraseña del panel (y reinicia el panel)
+#       bash setup.sh --nueva-clave-panel genera otra contraseña del panel (y reinicia el panel); también deja sin
+#                                         efecto la que se cambió desde el panel (datos/robot/.clave_panel)
 #
 # Puertos e IP: se guardan en .env. Para cambiarlos, edita .env o pásalos al ejecutar, y repite setup.sh:
 #       LATIDDO_PUERTO_PANEL (8090)  LATIDDO_PUERTO_OTA (8003)  LATIDDO_PUERTO_WS (8000)  LATIDDO_IP (la del equipo)
@@ -75,6 +76,7 @@ p = pathlib.Path(".env"); h = sys.argv[1]
 lineas = [("LATIDDO_CLAVE_HASH=" + h) if l.startswith("LATIDDO_CLAVE_HASH=") else l for l in p.read_text().splitlines()]
 p.write_text("\n".join(lineas) + "\n")
 PY
+  rm -f datos/robot/.clave_panel  # la cambiada desde el panel (Avanzado › Cambiar contraseña) deja de valer
   docker compose up -d --no-deps --force-recreate latiddo-panel >/dev/null
   echo; echo "Nueva contraseña del panel (usuario: $(sed -n 's/^LATIDDO_USUARIO=//p' .env)):"
   echo "    $(cat "$RAIZ/.clave-panel.tmp")"; rm -f "$RAIZ/.clave-panel.tmp"
@@ -219,6 +221,7 @@ else
   exec 3>"$RAIZ/.clave-panel.tmp"
   H=$(nueva_clave_panel); exec 3>&-
   CLAVE_NUEVA=$(cat "$RAIZ/.clave-panel.tmp"); rm -f "$RAIZ/.clave-panel.tmp"
+  rm -f datos/robot/.clave_panel  # .env nuevo: ninguna contraseña de una instalación anterior sigue valiendo
   DOCKER_GID=$(getent group docker | cut -d: -f3)
   [ -n "$DOCKER_GID" ] || para "No existe el grupo docker en este equipo."
   cat > .env <<EOF

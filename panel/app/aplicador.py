@@ -50,6 +50,11 @@ robot libre (como /memoria/borrar), plugin de musica montado si la copia la enci
 distintas de las actuales hace falta confirmar_claves=true (se dice DONDE, nunca el valor). Restaurar deja a su vez
 una copia: tambien se puede deshacer.
 
+CONTRASEÑA DEL PANEL (12/12/2026) — POST /clave-panel recibe SOLO la huella PBKDF2 ya calculada por la web (la misma
+que setup.sh; nunca la contraseña) y la escribe en data/.clave_panel (640: la web la lee por el grupo; atómico). La web
+la usa desde la siguiente petición, sin reiniciar nada; .env no se toca. Deja en el historial el evento «Contraseña del
+panel cambiada» (sin la huella). No toca el robot ni .config.yaml. setup.sh --nueva-clave-panel borra el archivo.
+
 HARDWARE — la GPU se detecta mirando si existen /dev/nvidia* en el /dev del HOST,
 montado en solo lectura en /host-dev (sin llamar a la API de Docker).
 """
@@ -74,6 +79,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app import cerebro
+from app import clave_panel
 from app import historial
 from app import memoria
 from app import musica
@@ -738,6 +744,38 @@ class PeticionQuitarClave(BaseModel):
     proveedor: str | None = None   # id del proveedor (Cerebro/Oído); Mem0 no lo necesita
 
 
+class PeticionClavePanel(BaseModel):
+    huella: str  # pbkdf2_sha256:iter:sal:hash (clave_panel.huella_valida)
+
+
+_cerrojo_clave = threading.Lock()
+
+
+def cambiar_clave_panel(huella: str) -> dict:
+    """Escribe la huella en data/.clave_panel (640, atómico) y anota el evento. Nunca devuelve ni registra la huella."""
+    if not clave_panel.huella_valida(huella):
+        return {"ok": False, "error": "huella no válida: no se ha cambiado nada"}
+    destino = DATA / clave_panel.ARCHIVO
+    with _cerrojo_clave:
+        if destino.is_symlink() or (destino.exists() and not destino.is_file()):
+            return {"ok": False, "error": f"{clave_panel.ARCHIVO} no es un archivo normal: no se ha cambiado nada"}
+        tmp = destino.with_name(destino.name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+        with os.fdopen(fd, "w", encoding="ascii") as fh:
+            fh.write(huella + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, destino)
+        try:
+            historial.escribir_evento(DATA, "clave_panel")
+            anotado = True
+        except Exception:
+            anotado = False  # la contraseña ya está cambiada: no se deshace por no poder anotarlo
+    return {"ok": True, "historial": anotado,
+            "detalle": "contraseña del panel cambiada" + ("" if anotado else " (no se pudo anotar en el historial)")}
+
+
 class PeticionMusica(BaseModel):
     encendida: bool
     estilo: str        # lista blanca en app/musica.py
@@ -801,6 +839,12 @@ def historial_http(x_latiddo_token: str = Header(default="")):
         return {"ok": True, "conservar": CONSERVAR_BAK, "entradas": historial.listar(DATA, CONFIG)}
     except Exception as exc:
         return {"ok": False, "error": type(exc).__name__, "entradas": []}
+
+
+@app.post("/clave-panel")
+def clave_panel_http(p: PeticionClavePanel, x_latiddo_token: str = Header(default="")):
+    _autorizar(x_latiddo_token)
+    return cambiar_clave_panel(p.huella)
 
 
 @app.post("/restaurar")

@@ -162,8 +162,18 @@ caso("Ver modelos: versión y solo modelos de chat (sin embeddings)", ok and ver
      and lista[0]["tam"] == "2.7 GB", (det, lista))
 r = correr(vo.validar(URL, "qwen3.5:2b", "192.168.0.45", T))
 pasos = {p["paso"]: p for p in r["pasos"]}
-caso("Validar: OK con los 5 pasos", r["ok"] and list(pasos) == ["0a. Conexión con Ollama", "0b. Modelo", "0c. Llamada real como la del robot",
-                                                                 "0d. Uso de herramientas", "0e. Dónde corre"], r["pasos"])
+caso("Validar: OK con los 6 pasos", r["ok"] and list(pasos) == ["0a. Conexión con Ollama", "0b. Modelo", "0c. Llamada real como la del robot",
+                                                                 "0d. Uso de herramientas", "0e. Dónde corre", "0f. Velocidad para conversar"], r["pasos"])
+caso("0f: rápido => da los tiempos, sin aviso, y «lento» falso", r["lento"] is False and r["aviso_lento"] == ""
+     and "primera respuesta en" in pasos["0f. Velocidad para conversar"]["detalle"] and "AVISO" not in pasos["0f. Velocidad para conversar"]["detalle"])
+caso("0e: el contexto corto cita la cifra única (unos 13.000 por frase)", "unos 13.000 por frase" in pasos["0e. Dónde corre"]["detalle"], pasos["0e. Dónde corre"])
+vo.UMBRAL_LENTO_S = -1  # simula un equipo lento sin esperar: cualquier tiempo «pasa de» -1 s
+r = correr(vo.validar(URL, "qwen3.5:2b", "192.168.0.45", T))
+caso("0f: lento (> umbral) => sigue OK pero con «lento» y el aviso fuerte", r["ok"] and r["lento"] is True
+     and "Con este equipo el robot tardará demasiado en contestar: no es usable para conversar" in r["aviso_lento"]
+     and "⚠ AVISO" in r["pasos"][-1]["detalle"] and r["pasos"][-1]["ok"], r["pasos"][-1])
+vo.UMBRAL_LENTO_S = 30
+caso("Umbral de lentitud: 30 s", vo.UMBRAL_LENTO_S == 30)
 caso("0c mide el tiempo (primera respuesta y completa)", "primera respuesta en" in pasos["0c. Llamada real como la del robot"]["detalle"]
      and "respuesta completa en" in pasos["0c. Llamada real como la del robot"]["detalle"])
 caso("0d: pide la herramienta (ciudad Madrid)", "hora_de_prueba" in pasos["0d. Uso de herramientas"]["detalle"])
@@ -171,8 +181,9 @@ caso("0e avisa: CPU (sin GPU) y contexto corto con OLLAMA_CONTEXT_LENGTH", "CPU"
      and "OLLAMA_CONTEXT_LENGTH=16384" in pasos["0e. Dónde corre"]["detalle"], pasos["0e. Dónde corre"])
 EST.update(vram=2_000_000_000, ctx=16384)
 r = correr(vo.validar(URL, "qwen3.5:2b", "", T))
-caso("GPU y contexto suficiente => sin avisos de CPU ni contexto", r["ok"] and "GPU" in r["pasos"][-1]["detalle"]
-     and "OLLAMA_CONTEXT_LENGTH" not in r["pasos"][-1]["detalle"], r["pasos"][-1])
+_0e = next(p for p in r["pasos"] if p["paso"].startswith("0e."))
+caso("GPU y contexto suficiente => sin avisos de CPU ni contexto", r["ok"] and "GPU" in _0e["detalle"]
+     and "OLLAMA_CONTEXT_LENGTH" not in _0e["detalle"], _0e)
 EST["tools"] = "no_la_pide"
 r = correr(vo.validar(URL, "qwen3.5:2b", "", T))
 caso("El modelo no pide la herramienta => AVISO, no fallo", r["ok"] and r["pasos"][3]["ok"] and "AVISO" in r["pasos"][3]["detalle"], r["pasos"][3])
@@ -237,6 +248,20 @@ html = cw.get("/", headers=AUT).text
 caso("La opción «Ollama (tu equipo)» está habilitada", re.search(r'<option value="ollama"(?! disabled)[^>]*>Ollama \(tu equipo\)', html) is not None)
 caso("Bloque de dirección + «Ver modelos» (oculto hasta elegir Ollama)", 'id="c-ollama" hidden' in html and 'id="c-ollama-ver"' in html)
 caso("Explica OLLAMA_HOST=0.0.0.0 y avisa de AVX2/GPU", "OLLAMA_HOST=0.0.0.0" in html and "AVX2" in html)
+_cmd = re.search(r'<pre class="cmd" id="c-ollama-cmd">(.*?)</pre>', html, re.S)
+caso("Bloque de comandos listo para copiar: mkdir, latiddo.conf con OLLAMA_HOST y OLLAMA_CONTEXT_LENGTH, daemon-reload y restart",
+     _cmd is not None and web.html.unescape(_cmd.group(1)).split("\n") == list(ol.COMANDOS_RED)
+     and "ollama.service.d/latiddo.conf" in ol.COMANDOS_RED[1] and 'OLLAMA_HOST=0.0.0.0' in ol.COMANDOS_RED[1]
+     and 'OLLAMA_CONTEXT_LENGTH=16384' in ol.COMANDOS_RED[1] and ol.COMANDOS_RED[2:] == ("sudo systemctl daemon-reload", "sudo systemctl restart ollama"))
+caso("…con «sudo -v» antes, a solas, botón Copiar y el aviso de «sin contraseña» en la red de casa",
+     '<pre class="cmd">sudo -v</pre>' in html and 'id="c-ollama-copiar">Copiar</button>' in html
+     and "sin contraseña</b> para cualquier equipo de la red de casa" in html and "No abras el\n            puerto 11434 en el router" in html)
+caso("…y explica el contexto con la cifra única (unos 13.000 tokens)", "OLLAMA_CONTEXT_LENGTH=16384</span>: cada frase envía unos\n            13.000 tokens" in html)
+caso("JS: con Ollama, «Probar modelo», ayuda propia y desplegable «Pulsa «Ver modelos»» (sin «Sugeridos» vacío)",
+     "cProbar.textContent = o ? 'Probar modelo' : 'Probar clave y modelo';" in html
+     and "'Carga el modelo y hace una llamada como la del robot. Gratis. No guarda ni reinicia.'" in html
+     and "opt(cMod, '', 'Pulsa «Ver modelos»')" in html and "if (p.modelos.length) { const g1 = grupo('Sugeridos');" in html)
+caso("JS: aviso fuerte de lentitud y confirmación antes de guardar", "confirmar_lento: true" in html and "if (d.lento && !d.ok)" in html)
 ip = web.urlparse(web.url_ota(CFG)).hostname
 dc = json.loads(re.search(r'<script type="application/json" id="datos-cerebro">(.*?)</script>', html, re.S).group(1))
 caso("Dirección sugerida con la IP de este equipo", (dc.get("ollama_sugerida") == f"http://{ip}:11434") if ip else dc.get("ollama_sugerida") == "", dc.get("ollama_sugerida"))
@@ -247,6 +272,26 @@ r = cw.post("/api/cerebro/ollama/modelos", headers=JS, content=json.dumps({"url"
 caso("Web: localhost => 400 con la explicación", r.status_code == 400 and "OLLAMA_HOST=0.0.0.0" in r.json()["error"])
 r = cw.post("/api/cerebro/probar", headers=JS, content=json.dumps({"proveedor": "ollama", "url": URL, "modelo": "qwen3.5:2b"}))
 caso("Web: Probar => OK con pasos y modelos de tu Ollama", r.status_code == 200 and r.json()["ok"] and r.json()["modelos_cuenta"] == ["qwen3.5:2b"], r.text[:300])
+vo.UMBRAL_LENTO_S = -1  # equipo «lento» simulado
+r = cw.post("/api/cerebro/probar", headers=JS, content=json.dumps({"proveedor": "ollama", "url": URL, "modelo": "qwen3.5:2b"}))
+caso("Web lento: Probar => OK, «lento» y el aviso", r.json()["ok"] and r.json()["lento"] and "no es usable para conversar" in r.json()["aviso_lento"], r.text[:300])
+antes_lento = CONF.read_text(encoding="utf-8")
+time.sleep(1.05)
+r = cw.post("/api/cerebro/aplicar", headers=JS, content=json.dumps({"proveedor": "ollama", "url": URL, "modelo": "qwen3.5:2b"}))
+caso("Web lento: Guardar SIN confirmar => no guarda (lento + aviso) y el config no cambia",
+     not r.json()["ok"] and r.json()["lento"] and "no es usable para conversar" in r.json()["aviso_lento"]
+     and "no se ha guardado nada" in r.json()["pasos"][-1]["detalle"] and CONF.read_text(encoding="utf-8") == antes_lento, r.text[:400])
+n_pedidos = len(PEDIDOS)
+time.sleep(1.05)
+r = cw.post("/api/cerebro/aplicar", headers=JS, content=json.dumps({"proveedor": "ollama", "url": URL, "modelo": "qwen3.5:2b", "confirmar_lento": True}))
+caso("Web lento: confirmado => guarda reutilizando la prueba (sin volver a llamar a Ollama)",
+     r.status_code == 200 and r.json()["ok"] and "reutilizo" in r.json()["pasos"][0]["detalle"] and len(PEDIDOS) == n_pedidos
+     and yaml.safe_load(CONF.read_text(encoding="utf-8"))["selected_module"]["LLM"] == ol.BLOQUE, r.text[:400])
+r = cw.post("/api/cerebro/aplicar", headers=JS, content=json.dumps({"proveedor": "ollama", "url": URL, "modelo": "otro:1b", "confirmar_lento": True}))
+caso("Web lento: la prueba guardada solo vale para el MISMO Ollama y modelo", not r.json().get("ok")
+     and not any("reutilizo" in p["detalle"] for p in r.json().get("pasos", [])), r.text[:300])
+vo.UMBRAL_LENTO_S = 30
+CONF.write_text(antes_lento, encoding="utf-8")
 time.sleep(1.05)
 r = cw.post("/api/cerebro/aplicar", headers=JS, content=json.dumps({"proveedor": "ollama", "url": URL, "modelo": "qwen3.5:2b"}))
 caso("Web: Guardar y aplicar => el robot usa Ollama", r.status_code == 200 and r.json()["ok"] and r.json()["cerebro"]["proveedor"] == "ollama"

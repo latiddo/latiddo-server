@@ -118,8 +118,8 @@ caso("Bloque GroqLLM con URL cambiada a mano => url_ok False (no se usa)", not c
 # =========================================================================== C. paso 0 simulado
 print("C. Paso 0 contra Groq SIMULADO (streaming + llamada a herramienta + límites)")
 VISTO = []
-LIM_OK = {"x-ratelimit-limit-requests": "1000", "x-ratelimit-limit-tokens": "12000",
-          "x-ratelimit-remaining-requests": "999", "x-ratelimit-remaining-tokens": "11950"}
+LIM_OK = {"x-ratelimit-limit-requests": "1000", "x-ratelimit-limit-tokens": "14000",
+          "x-ratelimit-remaining-requests": "999", "x-ratelimit-remaining-tokens": "13950"}
 SSE_TEXTO = ['data: {"choices":[{"delta":{"role":"assistant","content":""}}]}',
              'data: {"choices":[{"delta":{"content":"Hola"}}]}', 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}', 'data: [DONE]']
 # argumentos troceados en varios deltas, como puede mandarlos el streaming
@@ -165,17 +165,17 @@ caso("Las dos con stream + tools, sin extra_body ni tool_choice (como el robot)"
      set(c1) == set(c2) == {"model", "messages", "stream", "tools"} and c1["stream"] is True and c2["stream"] is True)
 caso("0d: la herramienta de prueba tiene un argumento obligatorio", c2["tools"][0]["function"]["parameters"]["required"] == ["ciudad"])
 caso("0d: argumentos troceados reconstruidos (ciudad «Madrid»)", pasos["0d."]["ok"] and "Madrid" in pasos["0d."]["detalle"], pasos["0d."])
-caso("0e: límites leídos de las cabeceras (1.000/día, 12.000/min)", pasos["0e."]["ok"] and "1.000 peticiones al día" in pasos["0e."]["detalle"]
-     and "12.000 tokens por minuto" in pasos["0e."]["detalle"], pasos["0e."])
-caso("0e: con 12.000/min avisa de que cabe UNA llamada por minuto", "UNA llamada por minuto" in pasos["0e."]["detalle"])
+caso("0e: límites leídos de las cabeceras (1.000/día, 14.000/min)", pasos["0e."]["ok"] and "1.000 peticiones al día" in pasos["0e."]["detalle"]
+     and "14.000 tokens por minuto" in pasos["0e."]["detalle"], pasos["0e."])
+caso("0e: con 14.000/min avisa de que cabe UNA llamada por minuto", "UNA llamada por minuto" in pasos["0e."]["detalle"])
 caso("Lista de la cuenta sin whisper, guard ni orpheus", r["modelos_cuenta"] == ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-120b"], r["modelos_cuenta"])
 caso("Resultado sin la clave", sin_clave(json.dumps(r)))
 
 r = correr("groq", "llama-3.3-70b-versatile", FALSA, transport=groq_falso(lim={"x-ratelimit-limit-requests": "14400", "x-ratelimit-limit-tokens": "30000"}))
-caso("TPM 30.000 => unas 3 llamadas por minuto", r["ok"] and "unas 3 llamadas por minuto" in r["pasos"][-1]["detalle"], r["pasos"][-1])
+caso("TPM 30.000 => unas 2 llamadas por minuto (13.000 por frase)", r["ok"] and "unas 2 llamadas por minuto" in r["pasos"][-1]["detalle"], r["pasos"][-1])
 
 r = correr("groq", "openai/gpt-oss-120b", FALSA, transport=groq_falso(lim={"x-ratelimit-limit-requests": "1000", "x-ratelimit-limit-tokens": "8000"}))
-caso("TPM 8.000 < 9.000 por frase => NO se guarda, con el motivo", not r["ok"] and not r["pasos"][-1]["ok"]
+caso("TPM 8.000 < 13.000 por frase => NO se guarda, con el motivo", not r["ok"] and not r["pasos"][-1]["ok"]
      and "rechazaría" in r["pasos"][-1]["detalle"] and "8.000 tokens por minuto" in r["pasos"][-1]["detalle"], r["pasos"][-1])
 caso("…y no devuelve respuesta", r["respuesta"] == "")
 
@@ -216,7 +216,13 @@ for prov, mod in (("claude", "claude-haiku-5-5"), ("gemini", "gemini-3.5-flash-l
     caso(f"{prov}: paso 0 como antes (2 peticiones, sin 0d/0e)", r["ok"] and len(VISTO) == 2 and len(r["pasos"]) == 3)
 
 caso("limites_cuenta: cabeceras basura => None", vl.limites_cuenta({"x-ratelimit-limit-tokens": "abc"}) is None)
-caso("TOKENS_FRASE documentado (9.000)", vl.TOKENS_FRASE == 9000)
+caso("TOKENS_FRASE: fuente única en cerebro.py (13.000, medida real)", vl.TOKENS_FRASE == 13000 == vl.cerebro.TOKENS_FRASE
+     and vl.cerebro.TOKENS_FRASE_TXT == "13.000")
+_nota = vl.cerebro.PROVEEDORES["groq"]["nota"]
+caso("La nota de Groq sale de la misma cifra (13.000; sin «9.000» ni marcador)", "unos 13.000 tokens" in _nota
+     and "9.000" not in _nota and "{tokens_frase}" not in _nota, _nota)
+r = correr("groq", "llama-3.3-70b-versatile", FALSA, transport=groq_falso(lim={"x-ratelimit-limit-requests": "1000", "x-ratelimit-limit-tokens": "12000"}))
+caso("TPM 12.000 (plan gratis de llama-3.3) < 13.000 => NO se guarda", not r["ok"] and "unos 13.000 tokens" in r["pasos"][-1]["detalle"], r["pasos"][-1])
 
 # =========================================================================== D. web
 print("D. Web (TestClient)")

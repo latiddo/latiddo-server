@@ -28,6 +28,17 @@ _DOMINIOS_CASA = (".local", ".lan", ".home", ".internal", ".home.arpa")
 LOCALHOST = ("Dentro de Docker, «localhost» es el propio contenedor del panel, no tu equipo. Usa la IP de tu equipo en la red "
              "de casa (p. ej. http://192.168.0.50:11434) y arranca Ollama con OLLAMA_HOST=0.0.0.0.")
 EJEMPLO = "p. ej. http://192.168.0.50:11434"
+# Para que Ollama (Linux, servicio systemd) escuche en la red de casa y use el contexto que necesita el robot. Van en un
+# archivo PROPIO (latiddo.conf) de ollama.service.d: systemd lee todos los .conf de esa carpeta, así que hace lo mismo
+# que override.conf sin pisar lo que ya tengas en él (p. ej. OLLAMA_MODELS). Primero «sudo -v» a solas.
+CONTEXTO = 16384
+COMANDOS_RED = (
+    "sudo mkdir -p /etc/systemd/system/ollama.service.d",
+    "printf '[Service]\\nEnvironment=\"OLLAMA_HOST=0.0.0.0\"\\nEnvironment=\"OLLAMA_CONTEXT_LENGTH=" + str(CONTEXTO) + "\"\\n' "
+    "| sudo tee /etc/systemd/system/ollama.service.d/latiddo.conf",
+    "sudo systemctl daemon-reload",
+    "sudo systemctl restart ollama",
+)
 
 
 def normalizar_url(u) -> str:

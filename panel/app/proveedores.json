@@ -113,7 +113,7 @@
       "plan_gratis": true,
       "aviso": "Plan gratis con límite diario; si se supera, el robot no podrá responder hasta el día siguiente.",
       "prueba_herramienta": true,
-      "nota": "Empresa de EE. UU. Según su documentación no guarda las conversaciones (solo hasta 30 días si hay errores o sospecha de abuso). Cada frase del robot le envía unos 9.000 tokens: la prueba comprueba que caben en el límite por minuto de tu cuenta."
+      "nota": "Empresa de EE. UU. Según su documentación no guarda las conversaciones (solo hasta 30 días si hay errores o sospecha de abuso). Cada frase del robot le envía unos {tokens_frase} tokens: la prueba comprueba que caben en el límite por minuto de tu cuenta."
     },
     {
       "id": "ollama",

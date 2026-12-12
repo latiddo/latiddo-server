@@ -42,10 +42,8 @@ HERRAMIENTA_REAL = [{"type": "function", "function": {
 MENSAJES_HERRAMIENTA = [{"role": "system", "content": "Eres un asistente de voz. Usa las herramientas cuando sirvan."},
                         {"role": "user", "content": "¿Qué hora es en Madrid? Usa la herramienta."}]
 
-# Tokens que envia el robot en CADA llamada al cerebro, medido el 11/12/2026 con su config real
-# (tokenizador o200k): instrucciones ~690 + memoria ~110 + 35 herramientas ~7.950 (6 del servidor y
-# 28 del dispositivo + direct_answer) + historial corto. Una frase con herramienta hace DOS llamadas.
-TOKENS_FRASE = 9000
+# Tokens que envia el robot en CADA llamada al cerebro: fuente unica en app/cerebro.py (medida real, ~13.000).
+TOKENS_FRASE = cerebro.TOKENS_FRASE
 
 # Familias que no son de chat: no se ofrecen en el desplegable «de tu cuenta»
 NO_CHAT = ("embed", "tts", "whisper", "dall-e", "image", "moderation", "transcribe", "realtime",

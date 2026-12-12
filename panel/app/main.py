@@ -17,6 +17,7 @@ Oido (ASR): Local (Vosk) o Nube (lista blanca en app/oidos.json); clave de SOLO 
 
 import asyncio
 import base64
+import copy
 import datetime
 import json
 import hashlib
@@ -26,6 +27,7 @@ import ipaddress
 import os
 import re
 import shutil
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -413,6 +415,8 @@ label.modo{display:flex;align-items:center;gap:9px;color:var(--ink);font-weight:
 label.modo input{width:17px;height:17px;accent-color:var(--c);margin:0}
 .info-modo{background:var(--campo);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-top:10px;font-size:14px}
 .info-modo ul{margin:4px 0 0;padding-left:18px}.info-modo li{margin:2px 0}
+pre.cmd{background:var(--campo);border:1px solid var(--line);border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-all;font-size:12.5px;margin:6px 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.bloque-cmd{display:flex;gap:8px;align-items:flex-start}.bloque-cmd pre{flex:1;min-width:0}@media (max-width:640px){.bloque-cmd{flex-direction:column;align-items:stretch}.bloque-cmd button{align-self:flex-start}}
 pre.mem{background:var(--campo);border:1px solid var(--line);border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;font-size:12.5px;max-height:360px;overflow:auto;margin:6px 0 10px}
 #m-prueba ol,#m-resultado ol{margin:8px 0 0;padding-left:20px}#m-prueba,#m-resultado,#m-ver,#m-borrado{margin-top:10px;font-size:14px}
 button.peligro{color:var(--mal);border-color:var(--err-line)}
@@ -761,18 +765,26 @@ def tarjeta_cerebro(cer: dict, url_ota_txt: str = "") -> str:
         <div><label for="c-modelo">Modelo</label>
           <select id="c-modelo" name="modelo" required></select>
           <input type="text" id="c-otro" name="otro" maxlength="100" spellcheck="false" placeholder="ID exacto del modelo" hidden style="margin-top:8px">
-          <div class="ayuda">Sugeridos del catálogo; con «Probar» se añaden los de tu cuenta.</div></div>
+          <div class="ayuda" id="c-modelo-ayuda">Sugeridos del catálogo; con «Probar» se añaden los de tu cuenta.</div></div>
       </div>
       <div id="c-ollama" hidden>
         <label for="c-ollama-url">Dirección de tu Ollama</label>
         <div class="fila-copiar"><input type="text" id="c-ollama-url" name="ollama_url" class="mono" maxlength="200" spellcheck="false"
           placeholder="http://192.168.0.50:11434"><button type="button" class="sec" id="c-ollama-ver">Ver modelos</button></div>
         <div class="ayuda">Este equipo u otro de casa: <span class="mono">http://IP:11434</span> (no <span class="mono">localhost</span>:
-          dentro de Docker es el propio panel). Ollama solo escucha en su equipo salvo que lo arranques con
-          <span class="mono">OLLAMA_HOST=0.0.0.0</span> (en Linux: <span class="mono">sudo systemctl edit ollama</span> →
-          <span class="mono">Environment="OLLAMA_HOST=0.0.0.0"</span>). Sin GPU (o sin AVX2) irá lento y puede fallar con las herramientas:
-          «Probar» mide el tiempo y si el modelo las usa.</div>
+          dentro de Docker es el propio panel). Sin GPU (o sin AVX2) irá lento y puede fallar con las herramientas:
+          «Probar modelo» mide el tiempo y si el modelo las usa.</div>
         <div id="c-ollama-res" aria-live="polite"></div>
+        <details class="cmd-ollama"><summary>Que Ollama escuche en la red de casa (Linux)</summary>
+          <div class="ayuda">Ollama solo escucha en su propio equipo salvo que lo arranques con <span class="mono">OLLAMA_HOST=0.0.0.0</span>.
+            Además, el robot necesita <span class="mono">OLLAMA_CONTEXT_LENGTH={ol.CONTEXTO}</span>: cada frase envía unos
+            {cb.TOKENS_FRASE_TXT} tokens y, con menos contexto, Ollama recorta las instrucciones y las herramientas.
+            En el equipo de Ollama, primero esta línea sola:</div>
+          <pre class="cmd">sudo -v</pre>
+          <div class="ayuda">Escribe tu contraseña una vez; después puedes pegar el bloque entero:</div>
+          <div class="bloque-cmd"><pre class="cmd" id="c-ollama-cmd">{E(chr(10).join(ol.COMANDOS_RED))}</pre><button type="button" class="sec" id="c-ollama-copiar">Copiar</button></div>
+          <div class="ayuda">⚠ Así Ollama queda accesible <b>sin contraseña</b> para cualquier equipo de la red de casa. No abras el
+            puerto {ol.PUERTO} en el router; en el cortafuegos de ese equipo, ábrelo solo para tu red.</div></details>
       </div>
       <div id="c-clave-bloque">
       <label for="c-clave">Clave de API</label>
@@ -782,7 +794,7 @@ def tarjeta_cerebro(cer: dict, url_ota_txt: str = "") -> str:
       </div>
       <script type="application/json" id="datos-cerebro">{datos_cerebro_js(cer, url_ota_txt)}</script>
       <div class="acciones"><button type="button" class="sec" id="c-probar">Probar clave y modelo</button>
-        <span class="ayuda">Lista de modelos (gratis) + 1 llamada mínima como la del robot (fracción de céntimo; en Groq, otra más que pide una herramienta y lee los límites de tu cuenta). No guarda ni reinicia.</span></div>
+        <span class="ayuda" id="c-probar-ayuda">Lista de modelos (gratis) + 1 llamada mínima como la del robot (fracción de céntimo; en Groq, otra más que pide una herramienta y lee los límites de tu cuenta). No guarda ni reinicia.</span></div>
       <div id="c-prueba" aria-live="polite"></div>
       <div class="acciones"><button type="submit" class="aplicar" id="c-guardar">Guardar y aplicar</button>
         <span class="ayuda">Vuelve a validar; si pasa: copia de seguridad, escribe, reinicia el robot y verifica (vuelta atrás automática).</span></div>
@@ -1449,27 +1461,43 @@ if (dc) {
     const p = dc.proveedores[pid]; if (!p) return;
     cMod.innerHTML = '';
     const ya = new Set();
-    const g1 = grupo('Sugeridos');
-    for (const [id, txt] of p.modelos) { opt(g1, id, txt + '  ·  ' + id); ya.add(id); }
+    if (p.modelos.length) { const g1 = grupo('Sugeridos'); for (const [id, txt] of p.modelos) { opt(g1, id, txt + '  ·  ' + id); ya.add(id); } }
     if (p.modelo_configurado && !ya.has(p.modelo_configurado)) {
       opt(grupo('Configurado ahora'), p.modelo_configurado, p.modelo_configurado); ya.add(p.modelo_configurado); }
     const resto = (cuenta[pid] || []).filter(m => !ya.has(m));
     if (resto.length) { const g = grupo('De tu cuenta'); for (const m of resto) { opt(g, m, m); ya.add(m); } }
+    // [8] Ollama sin modelos todavía: una opción vacía que lo explica (no un título «Sugeridos» vacío)
+    if (pid === 'ollama' && !ya.size) { const o = opt(cMod, '', 'Pulsa «Ver modelos»'); o.disabled = true; o.selected = true; }
     opt(grupo('Otro'), '__otro__', 'Otro… (escribir el ID exacto)');
     // preseleccion: el pedido > el configurado (si el bloque tiene clave real) > el por defecto del catalogo
     const elegir = [preferido, p.modelo_configurado, p.defecto].find(m => m && ya.has(m));
-    cMod.value = elegir || p.defecto;
+    cMod.value = elegir || p.defecto || (pid === 'ollama' && !ya.size ? '' : cMod.value);
     cOtro.hidden = cMod.value !== '__otro__';
   }
   const cOl = document.getElementById('c-ollama'), cOlUrl = document.getElementById('c-ollama-url'),
         cOlVer = document.getElementById('c-ollama-ver'), cOlRes = document.getElementById('c-ollama-res'),
         cClaveB = document.getElementById('c-clave-bloque');
   const esOllama = () => cProv.value === 'ollama';
+  const AYUDA_PROBAR = document.getElementById('c-probar-ayuda').textContent,
+        AYUDA_MODELO = document.getElementById('c-modelo-ayuda').textContent,
+        AYUDA_PROBAR_OLLAMA = 'Carga el modelo y hace una llamada como la del robot. Gratis. No guarda ni reinicia.';
+  let ollamaLento = null;  // {url, modelo, aviso} de la última «Probar modelo» que salió lenta
+  const cOlCopiar = document.getElementById('c-ollama-copiar');
+  if (cOlCopiar) cOlCopiar.addEventListener('click', async () => {
+    const txt = document.getElementById('c-ollama-cmd').textContent;
+    try { await navigator.clipboard.writeText(txt); }
+    catch (_) {  // http en la red de casa: sin portapapeles «seguro»
+      const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    cOlCopiar.textContent = 'Copiado'; setTimeout(() => { cOlCopiar.textContent = 'Copiar'; }, 2000);
+  });
   function pintarProveedor(pid) {
     const p = dc.proveedores[pid]; if (!p) return;
     const k = p.clave;
     const o = pid === 'ollama';
     cOl.hidden = !o; cClaveB.hidden = o;
+    cProbar.textContent = o ? 'Probar modelo' : 'Probar clave y modelo';
+    document.getElementById('c-probar-ayuda').textContent = o ? AYUDA_PROBAR_OLLAMA : AYUDA_PROBAR;
+    document.getElementById('c-modelo-ayuda').textContent = o ? 'Los modelos descargados en tu Ollama: pulsa «Ver modelos».' : AYUDA_MODELO;
     if (o && !cOlUrl.value) cOlUrl.value = p.url || dc.ollama_sugerida || '';
     cClave.value = '';
     cClave.required = !o && !k.configurada;
@@ -1483,8 +1511,9 @@ if (dc) {
     cPrueba.textContent = ''; cRes.textContent = '';
   }
   const pasosHtml = (pasos) => '<ol>' + (pasos || []).map(p => '<li>' + (p.ok ? '✔ ' : '✘ ') + esc(p.paso) + ': ' + esc(p.detalle) + '</li>').join('') + '</ol>';
-  const cuerpo = () => JSON.stringify(esOllama() ? {proveedor: 'ollama', modelo: modeloElegido(), url: cOlUrl.value.trim()}
-                                                 : {proveedor: cProv.value, modelo: modeloElegido(), clave: cClave.value.trim() || null});
+  const cuerpo = (extra) => JSON.stringify(esOllama() ? {proveedor: 'ollama', modelo: modeloElegido(), url: cOlUrl.value.trim(), ...(extra || {})}
+                                                      : {proveedor: cProv.value, modelo: modeloElegido(), clave: cClave.value.trim() || null});
+  const avisoLento = (txt) => '<div class="mal aviso-lento"><b>⚠ ' + esc(txt) + '</b></div>';
   // [8] «Ver modelos» de tu Ollama (solo lectura: /api/version y /api/tags)
   cOlVer.addEventListener('click', async () => {
     cOlVer.disabled = true; cOlRes.textContent = 'Preguntando a tu Ollama…';
@@ -1503,7 +1532,8 @@ if (dc) {
     } catch (e) { cOlRes.innerHTML = '<span class="mal">Error de comunicación con el panel.</span>'; }
     finally { cOlVer.disabled = false; }
   });
-  const comprobarModelo = () => { if (!modeloElegido()) { cPrueba.innerHTML = '<span class="mal">Escribe el ID del modelo.</span>'; return false; } return true; };
+  const comprobarModelo = () => { if (!modeloElegido()) { cPrueba.innerHTML = '<span class="mal">' + (esOllama() && cMod.value !== '__otro__'
+    ? 'Elige un modelo de tu Ollama (pulsa «Ver modelos»).' : 'Escribe el ID del modelo.') + '</span>'; return false; } return true; };
 
   cProv.addEventListener('change', () => pintarProveedor(cProv.value));
   window.latiddoQuitar('c', () => {
@@ -1523,8 +1553,10 @@ if (dc) {
       if (d.error) throw new Error(d.error);
       if (d.modelos_cuenta && d.modelos_cuenta.length) { const m = modeloElegido(); cuenta[cProv.value] = d.modelos_cuenta;
         rellenarModelos(cProv.value, m); if (cMod.value !== m) { cMod.value = '__otro__'; cOtro.hidden = false; cOtro.value = m; } }
+      ollamaLento = esOllama() && d.ok && d.lento ? {url: cOlUrl.value.trim(), modelo: modeloElegido(), aviso: d.aviso_lento} : null;
       cPrueba.innerHTML = (d.ok ? '<span class="bien">' + (esOllama() ? 'Ollama y modelo OK.' : 'Clave y modelo OK.') + '</span>' + (d.respuesta ? ' Respuesta: «' + esc(d.respuesta) + '»' : '')
-                                : '<span class="mal">No vale: no se guardaría.</span>') + pasosHtml(d.pasos) + '<div class="ayuda">No se ha guardado nada.</div>';
+                                : '<span class="mal">No vale: no se guardaría.</span>') + (ollamaLento ? avisoLento(d.aviso_lento) : '')
+                         + pasosHtml(d.pasos) + '<div class="ayuda">No se ha guardado nada.</div>';
     } catch (e) {
       cPrueba.innerHTML = '<span class="mal">' + esc(e.message || 'Error de comunicación con el panel.') + '</span>';
     } finally { cProbar.disabled = false; }
@@ -1542,13 +1574,24 @@ if (dc) {
       if (e.segundos_desde_actividad != null && e.segundos_desde_actividad < 60)
         aviso += '\n\nOJO: el robot ha hablado hace ' + e.segundos_desde_actividad + ' s; puede que haya una conversación en curso.';
     } catch (_) {}
+    // [8] Ollama lento (> 30 s): si «Probar modelo» ya lo dijo para esta dirección y modelo, el aviso fuerte va aquí
+    const yaLento = esOllama() && ollamaLento && ollamaLento.url === cOlUrl.value.trim() && ollamaLento.modelo === modeloElegido();
+    if (yaLento) aviso = '⚠ ' + ollamaLento.aviso + '\n\nSe guardará igualmente si lo confirmas.\n\n' + aviso;
     if (!confirm(aviso + '\n\n¿Continuar?')) return;
     cGuardar.disabled = true; cProbar.disabled = true; cRes.textContent = 'Validando y aplicando… (puede tardar hasta un minuto)';
-    const datosEnvio = cuerpo();
+    let datosEnvio = cuerpo(yaLento ? {confirmar_lento: true} : null);
     cClave.value = '';  // la clave no se queda en el formulario
     try {
-      const r = await fetch('/api/cerebro/aplicar', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: datosEnvio});
-      const d = await r.json();
+      let r = await fetch('/api/cerebro/aplicar', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: datosEnvio});
+      let d = await r.json();
+      if (d.lento && !d.ok) {  // el servidor no guarda un Ollama lento sin confirmación
+        cRes.innerHTML = avisoLento(d.aviso_lento) + pasosHtml(d.pasos);
+        if (!confirm('⚠ ' + d.aviso_lento + '\n\n¿Guardarlo igualmente? (se reinicia el robot unos segundos)')) {
+          cRes.innerHTML += '<div class="ayuda">No se ha guardado nada.</div>'; return; }
+        cRes.textContent = 'Aplicando…';
+        r = await fetch('/api/cerebro/aplicar', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: cuerpo({confirmar_lento: true})});
+        d = await r.json();
+      }
       const est = d.estado ? '<div class="ayuda">Contenedor del robot: ' + esc(d.estado.estado) + ' · arrancado ' + esc(d.estado.iniciado) + '</div>' : '';
       const titulo = d.ok ? '<span class="bien">Guardado y aplicado: el robot usa ' + esc(nombre) + '.</span>'
         : (d.rollback ? '<span class="mal">No arrancó sano: se ha vuelto a la configuración anterior.</span>' : '<span class="mal">No se ha aplicado.</span>');
@@ -2224,7 +2267,13 @@ async def api_cerebro_ollama_modelos(request: Request):
                          "aviso": _aviso_hardware_ollama(base, cfg) if ok else ""})
 
 
-async def _validar_ollama(request: Request):
+# [8] Última prueba BUENA de Ollama: si salió lenta y el usuario confirma guardarla, se reutiliza (otra prueba en CPU
+# serían minutos). Solo la misma dirección y modelo, y solo durante REUSO_OLLAMA_S.
+REUSO_OLLAMA_S = 600
+_ultima_ollama: dict = {}
+
+
+async def _validar_ollama(request: Request, reutilizar: bool = False):
     """(base, modelo, resultado del paso 0) o JSONResponse de error."""
     try:
         base, modelo, cfg = await _peticion_ollama(request)
@@ -2234,6 +2283,12 @@ async def _validar_ollama(request: Request):
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     except Exception as exc:
         return JSONResponse({"ok": False, "error": f"No se ha podido leer la configuración ({type(exc).__name__})."}, status_code=503)
+    previa = _ultima_ollama if _ultima_ollama.get("clave") == (base, modelo) else {}
+    edad = time.monotonic() - previa.get("t", 0)
+    if reutilizar and previa and edad < REUSO_OLLAMA_S:
+        res = copy.deepcopy(previa["res"])
+        res["pasos"] = [{"paso": "0. Prueba", "ok": True, "detalle": f"reutilizo la de hace {edad:.0f} s (mismo Ollama y modelo)"}] + res["pasos"]
+        return base, modelo, res
     if _validando.locked():
         return JSONResponse({"ok": False, "error": "Ya hay una prueba en curso."}, status_code=409)
     async with _validando:
@@ -2242,6 +2297,8 @@ async def _validar_ollama(request: Request):
         except Exception as exc:
             res = {"ok": False, "pasos": [{"paso": "0. Validar", "ok": False, "detalle": f"fallo inesperado ({type(exc).__name__})"}]}
     res["modelos_cuenta"] = [m["nombre"] for m in res.pop("modelos", []) or []]
+    if res.get("ok"):
+        _ultima_ollama.clear(); _ultima_ollama.update(clave=(base, modelo), t=time.monotonic(), res=copy.deepcopy(res))
     return base, modelo, res
 
 
@@ -2281,13 +2338,21 @@ async def api_cerebro_aplicar(request: Request):
     if (err := _check_json_origen(request)):
         return err
     if await _es_ollama(request):  # [8] mismo camino, sin clave: paso 0 contra TU Ollama y el aplicador escribe el bloque
-        r = await _validar_ollama(request)
+        try:
+            confirmado = (await request.json()).get("confirmar_lento") is True
+        except Exception:
+            confirmado = False
+        r = await _validar_ollama(request, reutilizar=confirmado)
         if isinstance(r, JSONResponse):
             return r
         base, modelo, val = r
         if not val["ok"]:
             val["pasos"].append({"paso": "Resultado", "ok": False, "detalle": "no se ha guardado nada; el robot sigue como estaba"})
             return JSONResponse({"ok": False, "pasos": val["pasos"]})
+        if val.get("lento") and not confirmado:  # [8] > UMBRAL_LENTO_S: solo se guarda si lo confirmas
+            val["pasos"].append({"paso": "Resultado", "ok": False,
+                                 "detalle": "no se ha guardado nada: es demasiado lento para conversar; confirma si lo quieres igualmente"})
+            return JSONResponse({"ok": False, "lento": True, "aviso_lento": val.get("aviso_lento", ""), "pasos": val["pasos"]})
         try:
             async with httpx.AsyncClient(base_url=APLICADOR, headers={"X-Latiddo-Token": TOKEN_APLICADOR}, timeout=180) as c:
                 r2 = await c.post("/aplicar-cerebro", json={"proveedor": "ollama", "modelo": modelo, "url": base})

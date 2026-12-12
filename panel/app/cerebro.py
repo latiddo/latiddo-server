@@ -22,7 +22,15 @@ import yaml
 
 from app.edicion import ErrorEdicion, _bloque, _buscar_unica, _get, _linea_hija, _quitar, _sustituir_valor
 
-CATALOGO = json.loads((Path(__file__).with_name("proveedores.json")).read_text(encoding="utf-8"))
+# Tokens que envía el robot en CADA llamada al cerebro. FUENTE ÚNICA: el paso 0 (Groq, Ollama), las notas del catálogo
+# («{tokens_frase}» en proveedores.json) y el README, que el exportador comprueba que coincida.
+# Medida real del 11/12/2026 con la config del robot: ~12.965 prompt_tokens según Claude, ya con el recorte de
+# herramientas del servidor (con el tokenizador de OpenAI, o200k, salían ~9.000). Se usa la mayor: la que cobra y
+# limita un proveedor de verdad. Una frase con herramienta hace DOS llamadas.
+TOKENS_FRASE = 13000
+TOKENS_FRASE_TXT = f"{TOKENS_FRASE:,}".replace(",", ".")  # «13.000»
+CATALOGO = json.loads((Path(__file__).with_name("proveedores.json")).read_text(encoding="utf-8")
+                      .replace("{tokens_frase}", TOKENS_FRASE_TXT))
 PROVEEDORES = {p["id"]: p for p in CATALOGO["proveedores"]}
 FUNCIONALES = {pid: p for pid, p in PROVEEDORES.items() if p.get("funcional") and p.get("bloque")}
 BLOQUE_A_PROVEEDOR = {p["bloque"]: pid for pid, p in FUNCIONALES.items()}

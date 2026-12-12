@@ -5,8 +5,11 @@
 [![Ubuntu | Linux Mint](https://img.shields.io/badge/sistema-Ubuntu%20%7C%20Linux%20Mint-E95420)](#requisitos)
 [![gitleaks](https://img.shields.io/badge/secretos-gitleaks-2ea44f)](.github/workflows/gitleaks.yml)
 
-El servidor de **Latiddo**, un robot de escritorio que conversa por voz. Corre en un ordenador de tu casa
-(Ubuntu o Linux Mint) en lugar de la nube de xiaozhi.me:
+Servidor en español para robots de voz **Xiaozhi ESP32**, basado en
+[xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server). Es el servidor de **Latiddo**, un robot
+de escritorio que conversa por voz, y sirve para cualquier robot con el firmware oficial de xiaozhi (ver
+[Qué robot sirve](#qué-robot-sirve)). Corre en un ordenador de tu casa (Ubuntu o Linux Mint) en lugar de la nube de
+xiaozhi.me:
 
 - **tú eliges el cerebro** (Claude, OpenAI, Gemini, DeepSeek…) con tu propia clave, o un **Ollama** que ya
   tengas en casa;
@@ -14,6 +17,9 @@ El servidor de **Latiddo**, un robot de escritorio que conversa por voz. Corre e
   cerebro;
 - **todo en español**: la voz, el oído, el panel y las respuestas;
 - **no dependes del servicio de otro**: si xiaozhi.me cambia o cierra, tu robot sigue funcionando.
+
+> No es un proyecto oficial de Xiaozhi: es independiente y usa el código abierto (MIT) de xiaozhi-esp32-server.
+> *Spanish self-hosted server for Xiaozhi ESP32 voice robots. Not an official Xiaozhi project.*
 
 **Índice:** [Qué robot sirve](#qué-robot-sirve) · [Requisitos](#requisitos) · [Instalación](#instalación) ·
 [Conectar el robot](#conectar-el-robot) · [Primer uso](#primer-uso-elegir-el-cerebro) ·
@@ -230,7 +236,7 @@ Dónde crear la clave, en la web oficial de cada proveedor:
   rápido (por ejemplo, Claude Haiku).
 - **Ollama (tu equipo)**: un Ollama que ya tengas, en este equipo o en otro de casa (ver abajo). Sin clave y
   sin coste por uso.
-- **Groq, plan gratis, para el cerebro: hoy no cabe**. Admite unos 8.000 tokens por minuto, menos de lo que
+- **Groq, plan gratis, para el cerebro: hoy no cabe**. Admite entre 8.000 y 12.000 tokens por minuto, según el modelo, menos de lo que
   ocupa una sola frase. Será viable cuando el firmware recorte sus herramientas.
 
 > [!TIP]
@@ -245,28 +251,37 @@ En la tarjeta **Cerebro**, elige **Ollama (tu equipo)**:
    dentro de Docker es el propio panel;
 2. pulsa «Ver modelos» y elige uno de los que ya tienes descargados (el panel no descarga modelos: en ese equipo,
    `ollama pull <modelo>`);
-3. pulsa «Probar» y, si te convence, «Guardar y aplicar».
+3. pulsa «Probar modelo» y, si te convence, «Guardar y aplicar».
 
-Ollama solo atiende a su propio equipo salvo que lo arranques con `OLLAMA_HOST=0.0.0.0`. En Linux, con el
-servicio de Ollama:
+Ollama solo atiende a su propio equipo salvo que lo arranques con `OLLAMA_HOST=0.0.0.0`. Además, el robot necesita
+`OLLAMA_CONTEXT_LENGTH=16384`: cada frase envía unos 13.000 tokens y, con un contexto más corto, Ollama recorta las
+instrucciones y las herramientas. En Linux, con el servicio de Ollama, en ese equipo (los mismos comandos están en la
+tarjeta, con un botón «Copiar»). Primero, esta línea sola:
 
 ```bash
-sudo systemctl edit ollama
-# añade:
-#   [Service]
-#   Environment="OLLAMA_HOST=0.0.0.0"
-#   Environment="OLLAMA_CONTEXT_LENGTH=16384"
+sudo -v
+```
+
+Escribe tu contraseña una vez; después puedes pegar el bloque entero:
+
+```bash
+sudo mkdir -p /etc/systemd/system/ollama.service.d
+printf '[Service]\nEnvironment="OLLAMA_HOST=0.0.0.0"\nEnvironment="OLLAMA_CONTEXT_LENGTH=16384"\n' | sudo tee /etc/systemd/system/ollama.service.d/latiddo.conf
+sudo systemctl daemon-reload
 sudo systemctl restart ollama
 ```
 
-`OLLAMA_CONTEXT_LENGTH` hace falta porque cada frase del robot ocupa unos 9.000-13.000 tokens. Con un contexto
-más corto, Ollama recorta las instrucciones y las herramientas. Abre también el puerto 11434 en el cortafuegos de
-ese equipo, solo para tu red.
+Van en un archivo propio (`latiddo.conf`), así no se pisa un `override.conf` que ya tengas.
 
-«Probar» mide el tiempo de respuesta, comprueba que el modelo usa las herramientas (el robot las necesita para el
+> [!WARNING]
+> Así Ollama queda accesible **sin contraseña** para cualquier equipo de la red de casa. No abras el puerto 11434 en
+> el router; en el cortafuegos de ese equipo, ábrelo solo para tu red.
+
+«Probar modelo» mide el tiempo de respuesta, comprueba que el modelo usa las herramientas (el robot las necesita para el
 tiempo, la música, el volumen…) y te dice si corre en GPU o en CPU. El panel **no te impide** usar un equipo
-modesto, pero avisa: **sin GPU (o sin AVX2) irá lento y puede fallar con las herramientas**. Si el modelo no
-admite herramientas, no se guarda.
+modesto, pero avisa: **sin GPU (o sin AVX2) irá lento y puede fallar con las herramientas**. Si la primera respuesta
+tarda más de 30 s, avisa de que el robot tardará demasiado en contestar y no es usable para conversar, y solo lo
+guarda si lo confirmas. Si el modelo no admite herramientas, no se guarda.
 
 ### Quitar una clave
 

@@ -6,6 +6,8 @@
       incluye cargar el modelo en memoria). «does not support tools» => falla: el robot las necesita.
   0d. Herramienta en streaming (como el robot): si el modelo no la pide => AVISO, no fallo (funcionará a medias).
   0e. Dónde corre: GET /api/ps (size_vram 0 => CPU) y contexto cargado (context_length) frente a lo que envía el robot.
+  0f. Velocidad para conversar: si la primera respuesta (0c) o la de la herramienta (0d) pasan de UMBRAL_LENTO_S,
+      «lento» => la web avisa fuerte y solo guarda tras confirmarlo (prueba en un Mint sin AVX2: 65-180 s).
 No se bloquea por hardware: solo se avisa («sin AVX2/GPU irá lento y puede fallar con herramientas»).
 La dirección sale SIEMPRE de ollama.normalizar_url (red de casa); nunca se envía una clave (Ollama no la pide).
 """
@@ -22,8 +24,10 @@ TIEMPO_CHAT = httpx.Timeout(240.0, connect=5.0)  # en CPU, cargar el modelo y co
 CABECERAS = {"Authorization": f"Bearer {ollama.RELLENO_CLAVE}"}
 MAX_MODELOS = 200
 AYUDA_HOST = ("¿Está encendido? Ollama solo escucha en su propio equipo salvo que lo arranques con OLLAMA_HOST=0.0.0.0 "
-              "(Linux: «sudo systemctl edit ollama» → Environment=\"OLLAMA_HOST=0.0.0.0\" y reinícialo). "
+              "(en la tarjeta Cerebro tienes los comandos listos para copiar). "
               "Mira también el cortafuegos (puerto 11434).")
+UMBRAL_LENTO_S = 30
+AVISO_LENTO = "Con este equipo el robot tardará demasiado en contestar: no es usable para conversar"
 
 
 def tiene_avx2() -> bool | None:
@@ -114,8 +118,10 @@ async def validar(url, modelo: str, host_local: str = "", transport=None) -> dic
     if not ok_r:
         return {"ok": False, "pasos": pasos, "modelos": lista, "version": version}
 
+    t1 = time.monotonic()
     ok_h, det_h, lat_h, _ = await vl.llamada_herramienta("ollama", modelo, "", transport, url=f"{base}/v1/chat/completions",
                                                          cabeceras=CABECERAS, tiempo=TIEMPO_CHAT)
+    total_h = time.monotonic() - t1
     pasos.append({"paso": "0d. Uso de herramientas", "ok": True,
                   "detalle": det_h if ok_h else f"⚠ AVISO: {det_h}. Se puede guardar, pero el robot fallará a menudo con "
                                                 "las herramientas (tiempo, música, volumen…): mejor un modelo más grande"})
@@ -129,9 +135,16 @@ async def validar(url, modelo: str, host_local: str = "", transport=None) -> dic
     if base.split("://", 1)[1].split(":", 1)[0] == host_local and tiene_avx2() is False:
         avisos.append("⚠ este equipo no tiene AVX2: en CPU irá muy lento")
     if ctx is not None and ctx < vl.TOKENS_FRASE:
-        avisos.append(f"⚠ contexto de {ctx} tokens y el robot envía ~{vl.TOKENS_FRASE} por frase: arranca Ollama con "
-                      "OLLAMA_CONTEXT_LENGTH=16384 (si no, recorta instrucciones y herramientas)")
+        avisos.append(f"⚠ contexto de {ctx} tokens y el robot envía unos {vl.cerebro.TOKENS_FRASE_TXT} por frase: arranca "
+                      f"Ollama con OLLAMA_CONTEXT_LENGTH={ollama.CONTEXTO} (está en los comandos de la tarjeta; si no, recorta "
+                      "instrucciones y herramientas)")
     elif ctx is not None:
         avisos.append(f"contexto de {ctx} tokens")
     pasos.append({"paso": "0e. Dónde corre", "ok": True, "detalle": "; ".join(avisos) if avisos else "no lo he podido saber (/api/ps)"})
-    return {"ok": True, "pasos": pasos, "modelos": lista, "latencia_s": lat, "respuesta": resp, "version": version}
+    tiempos = f"primera respuesta en {total:.0f} s; con herramienta, {total_h:.0f} s"
+    lento = max(total, total_h) > UMBRAL_LENTO_S
+    pasos.append({"paso": "0f. Velocidad para conversar", "ok": True,
+                  "detalle": (f"⚠ AVISO: {AVISO_LENTO} ({tiempos}). Se puede guardar igualmente, tras confirmarlo"
+                              if lento else tiempos)})
+    return {"ok": True, "pasos": pasos, "modelos": lista, "latencia_s": lat, "respuesta": resp, "version": version,
+            "lento": lento, "aviso_lento": f"{AVISO_LENTO} ({tiempos})." if lento else ""}

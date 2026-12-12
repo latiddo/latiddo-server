@@ -312,9 +312,10 @@ E = html.escape
 CSS = """
 /* Tema OSCURO por defecto; [data-tema=claro] lo cambia. Contrastes verificados WCAG AA (texto >= 4,5:1).
    Cada tarjeta tiene su color (--c): borde completo de 1 px y titulo/icono. El coral de Latiddo es SOLO
-   para el logo y los botones «Guardar y aplicar». */
+   para los botones «Guardar y aplicar». La marca de la cabecera es el corazón (/favicon.svg) y «Latiddo.» con la
+   doble «dd» y el punto en ámbar de marca (--ambar, el mismo color del contorno del corazón). */
 :root{color-scheme:dark;--bg:#0e0e10;--card:#17171b;--card-hover:#1d1d23;--campo:#0f0f12;--ink:#ececef;--muted:#a6a6b0;--line:#2a2a31;
---coral:#d9465b;--coral-btn:#c93d52;--coral-hover:#b3344a;
+--coral-btn:#c93d52;--coral-hover:#b3344a;--ambar:#E69500;
 --c-pers:#b0a9ec;--c-tiempo:#5dcaa5;--c-voz:#ef9f27;--c-cerebro:#85b7eb;--c-mem:#97c459;--c-musica:#ed93b1;--c-oido:#d9c24a;--c-gris:#9aa0ad;
 --local:#6ee7a0;--local-bg:#123323;--nube:#a9c1ff;--nube-bg:#18254a;--off:#b4b4bd;--off-bg:#26262c;
 --warn-bg:#2a2212;--warn-line:#6b5520;--mal:#ff8f9d;--err-bg:#2b1418;--err-line:#6e2a35}
@@ -330,8 +331,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-app
 header{background:var(--card);border-bottom:1px solid var(--line)}
 .wrap{max-width:1040px;margin:0 auto;padding:0 20px}
 header .wrap{display:flex;align-items:center;gap:12px;height:64px}
-.logo{width:32px;height:32px;border-radius:8px;background:var(--coral);display:grid;place-items:center;color:#fff;font-weight:700;font-size:19px}
-header h1{font-size:19px;margin:0;font-weight:650;letter-spacing:-.01em}
+.logo{width:34px;height:34px;flex:none;display:block}
+header h1{font-size:19px;margin:0;font-weight:650;letter-spacing:-.01em;white-space:nowrap}
+.marca .amb{color:var(--ambar)}.marca .sub{color:var(--muted);font-weight:400}
+header .ro,#tema{white-space:nowrap;flex:none}
+@media (max-width:440px){header .wrap{gap:8px}header h1{font-size:17px}.logo{width:30px;height:30px}}
+@media (max-width:360px){header .ro{display:none}#tema{margin-left:auto}}
 header .ro{margin-left:auto;font-size:12.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
 #tema{background:transparent;color:var(--muted);border:1px solid var(--line);font-size:12.5px;padding:4px 10px;border-radius:999px}
 #tema:hover{color:var(--ink)}
@@ -484,7 +489,7 @@ def page(body: str) -> str:
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>try{{if(localStorage.getItem('latiddo-tema')==='claro')document.documentElement.dataset.tema='claro'}}catch(e){{}}</script>
 <style>{CSS}</style></head>
-<body><header><div class="wrap"><div class="logo">L</div><h1>Panel Latiddo</h1>
+<body><header><div class="wrap"><img class="logo" src="/favicon.svg" alt="" width="34" height="34"><h1 class="marca">Lati<span class="amb">dd</span>o<span class="amb">.</span> <span class="sub">· Panel</span></h1>
 <span class="ro">Editable</span><button type="button" id="tema" aria-label="Cambiar entre modo claro y oscuro">Modo claro</button></div></header>
 <main><div class="wrap">{body}</div></main></body></html>"""
 

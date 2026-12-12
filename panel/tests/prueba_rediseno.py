@@ -137,7 +137,7 @@ def contraste(a, b):
 
 
 def var(bloque, n):
-    h = re.search(rf"--{n}:#([0-9a-f]{{6}}|[0-9a-f]{{3}})\b", bloque).group(1)
+    h = re.search(rf"--{n}:#([0-9a-f]{{6}}|[0-9a-f]{{3}})\b", bloque, re.I).group(1).lower()
     return "#" + (h if len(h) == 6 else "".join(c * 2 for c in h))
 
 
@@ -145,8 +145,9 @@ peor = min(contraste(var(t, f"c-{k}"), var(t, fondo)) for t in (oscuro, claro) f
 caso("Contraste AA (>= 4,5:1) de los 8 colores en oscuro y claro, sobre tarjeta, fondo y campo", peor >= 4.5, f"{peor:.2f}")
 caso("Botón «Guardar y aplicar»: texto blanco sobre coral >= 4,5:1", contraste(var(oscuro, "coral-btn"), "#ffffff") >= 4.5
      and contraste(var(oscuro, "coral-hover"), "#ffffff") >= 4.5)
-caso("Logo: «L» de 19 px en negrita (texto grande) >= 3:1", contraste(var(oscuro, "coral"), "#ffffff") >= 3
-     and re.search(r"\.logo\{[^}]*font-weight:700;font-size:19px", css) is not None)
+_amb_o, _amb_c = contraste(var(oscuro, "ambar"), var(oscuro, "card")), contraste(var(oscuro, "ambar"), var(claro, "card"))
+caso(f"Marca: ámbar #E69500 (el del corazón); en oscuro >= 4,5:1 ({_amb_o:.1f}:1). En claro {_amb_c:.1f}:1: solo «dd» y «.»",
+     var(oscuro, "ambar") == "#e69500" and _amb_o >= 4.5 and 2.3 < _amb_c < 2.5)
 caso("Pantallas estrechas: resumen en 2x2", re.search(r"@media \(max-width:820px\)\{\.resumen\{grid-template-columns:repeat\(2,", css) is not None)
 
 print("4. Página con Piper")
@@ -200,6 +201,21 @@ caso("El resto sigue pidiendo contraseña (/, /api/oido, /favicon.svgx) y con no
      cl.get("/").status_code == 401 and cl.get("/api/oido").status_code == 401 and cl.get("/favicon.svgx").status_code == 401
      and TestClient(web.app).get("/", headers=AUTH).headers["cache-control"] == "no-store")
 caso("Las rutas de icono no aceptan parámetros raros (?r=...) => mismo icono", cl.get("/favicon.svg?r=/salud").text == svg)
+
+print("Marca de la cabecera")
+_pag = pagina(con_edge)
+_cab = re.search(r"<header>.*?</header>", _pag, re.S).group(0)
+caso("Cabecera: el corazón de Latiddo (el SVG del favicon) en lugar del cuadrado con la «L»",
+     '<img class="logo" src="/favicon.svg" alt="" width="34" height="34">' in _cab and '<div class="logo">L</div>' not in _pag)
+caso("«Latiddo.» con la doble «dd» y el punto en ámbar, y «· Panel» en gris suave",
+     '<h1 class="marca">Lati<span class="amb">dd</span>o<span class="amb">.</span> <span class="sub">· Panel</span></h1>' in _cab
+     and "--ambar:#E69500;" in _pag and ".marca .amb{color:var(--ambar)}" in _pag and ".marca .sub{color:var(--muted);font-weight:400}" in _pag)
+caso("El coral queda SOLO para «Guardar y aplicar» (sin --coral ni logo coral)", "--coral:" not in _pag and "var(--coral)" not in _pag
+     and "button.aplicar{background:var(--coral-btn)" in _pag)
+caso("Móvil: los botones de la cabecera no se parten y «Editable» se oculta en pantallas muy estrechas",
+     "header .ro,#tema{white-space:nowrap;flex:none}" in _pag and "@media (max-width:360px){header .ro{display:none}" in _pag)
+caso("El corazón de la cabecera es el mismo SVG que sirve /favicon.svg", cl.get("/favicon.svg").status_code == 200
+     and cl.get("/favicon.svg").headers["content-type"].startswith("image/svg+xml"))
 
 print()
 print(f"RESULTADO: {N - len(FALLOS)}/{N} ok" + (f" · FALLOS: {FALLOS}" if FALLOS else ""))

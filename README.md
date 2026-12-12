@@ -1,5 +1,10 @@
 # Latiddo · servidor
 
+![versión 0.1.0](https://img.shields.io/badge/versi%C3%B3n-0.1.0-blue)
+[![licencia PolyForm NC 1.0.0](https://img.shields.io/badge/licencia-PolyForm%20NC%201.0.0-orange)](LICENSE)
+[![Ubuntu | Linux Mint](https://img.shields.io/badge/sistema-Ubuntu%20%7C%20Linux%20Mint-E95420)](#requisitos)
+[![gitleaks](https://img.shields.io/badge/secretos-gitleaks-2ea44f)](.github/workflows/gitleaks.yml)
+
 El servidor de **Latiddo**, un robot de escritorio que conversa por voz. Corre en un ordenador de tu casa
 (Ubuntu o Linux Mint) en lugar de la nube de xiaozhi.me:
 
@@ -9,6 +14,11 @@ El servidor de **Latiddo**, un robot de escritorio que conversa por voz. Corre e
   cerebro;
 - **todo en español**: la voz, el oído, el panel y las respuestas;
 - **no dependes del servicio de otro**: si xiaozhi.me cambia o cierra, tu robot sigue funcionando.
+
+**Índice:** [Qué robot sirve](#qué-robot-sirve) · [Requisitos](#requisitos) · [Instalación](#instalación) ·
+[Conectar el robot](#conectar-el-robot) · [Primer uso](#primer-uso-elegir-el-cerebro) ·
+[Qué sale de tu casa](#qué-sale-de-tu-casa) · [La voz](#la-voz) · [Música](#música-de-concentración) ·
+[Problemas frecuentes](#problemas-frecuentes) · [Seguridad](#seguridad) · [Licencia](#licencia)
 
 > **TODO-PUBLICAR:** poner aquí la captura del panel (`docs/panel.png`), hecha en una instalación de prueba y sin
 > datos personales (ni claves, ni IP, ni nombres, ni emisoras propias).
@@ -23,6 +33,22 @@ Trae:
 - **oído local** con Vosk: entiende lo que dices sin internet;
 - **un panel web** en tu red local para elegir el cerebro, la voz, el oído, la memoria y la personalidad sin
   tocar archivos.
+
+```mermaid
+flowchart LR
+    R["Robot<br/>(firmware de xiaozhi)"] --> W["Wifi de casa"]
+    W --> S
+    subgraph S["Servidor Latiddo · tu equipo"]
+        P["Panel web"]
+        X["Robot<br/>xiaozhi-esp32-server"]
+        V["Voz<br/>Piper"]
+        O["Oído<br/>Vosk"]
+    end
+    S -. "solo lo que elijas" .-> N["Nube<br/>el cerebro y el oído que elijas"]
+```
+
+Lo que sale de casa, parte por parte (también la voz EdgeTTS, la memoria Mem0, la música y el tiempo), está en
+[Qué sale de tu casa](#qué-sale-de-tu-casa).
 
 Recién instalado, el robot **todavía no tiene cerebro**. Si le hablas, contesta «Todavía no tengo cerebro.
 Abre el panel de Latiddo para elegirlo.». Lo eliges en el panel (ver «Primer uso»).
@@ -46,47 +72,52 @@ ellas hay que compilar el firmware con tu dirección en `CONFIG_OTA_URL`.
 
 ## Requisitos
 
-- Ubuntu 22.04 o posterior, o un derivado como Linux Mint 21 o posterior.
-- **Windows y macOS no están soportados por ahora.** Windows con WSL2 está previsto.
-- **Docker Engine con Compose v2**: `setup.sh` comprueba que estén, pero no los instala. Si falta, te muestra
-  estas mismas líneas ya rellenadas con los datos de tu sistema. Son las de la
-  [guía oficial](https://docs.docker.com/engine/install/ubuntu/); en Linux Mint, la línea `Suites` usa el código
-  de la versión de Ubuntu en que se basa (`UBUNTU_CODENAME`):
+| | Qué hace falta |
+|---|---|
+| **Sistema** | Ubuntu 22.04 o posterior, o un derivado como Linux Mint 21 o posterior |
+| **Docker** | **Docker Engine con Compose v2**. `setup.sh` comprueba que estén, pero no los instala (ver abajo) |
+| **Programas** | `python3` y `curl`, que vienen de serie en Ubuntu y Mint |
+| **Disco y memoria** | Unos 2 GB libres en disco y 2 GB de RAM o más |
+| **Puertos** | Libres el 8000 (websocket del robot), el 8003 (OTA) y el 8090 (panel). Si alguno está ocupado, `setup.sh` te dice qué programa lo usa y cómo elegir otro (ver [Cambiar de puerto](#cambiar-de-puerto)) |
+| **Internet** | Durante la instalación, para descargar las imágenes, el modelo de Vosk y la voz |
+| **IP fija** | **Reserva la IP del equipo en tu router** (DHCP estático o «reserva de dirección»). Si cambia, el robot no lo encuentra |
+| **Procesador** | En equipos antiguos sin AVX2, Piper tarda 2-3 s por cada trozo de frase. Para saber si el tuyo lo tiene: `grep -c avx2 /proc/cpuinfo` (0 = no lo tiene). Si no lo tiene, tus opciones son EdgeTTS (ver [La voz](#la-voz)) o un equipo más moderno |
 
-      sudo apt update
-      sudo apt install -y ca-certificates curl
-      sudo install -m 0755 -d /etc/apt/keyrings
-      sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-      sudo chmod a+r /etc/apt/keyrings/docker.asc
-      sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
-      Types: deb
-      URIs: https://download.docker.com/linux/ubuntu
-      Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
-      Components: stable
-      Architectures: $(dpkg --print-architecture)
-      Signed-By: /etc/apt/keyrings/docker.asc
-      EOF
-      sudo apt update
-      sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-      sudo usermod -aG docker $USER
+> [!NOTE]
+> **Windows y macOS no están soportados por ahora.** Windows con WSL2 está previsto.
 
-  Después **cierra la sesión o reinicia el equipo**. En Linux Mint, cerrar la sesión no basta: reinicia.
-- `python3` y `curl`, que vienen de serie en Ubuntu y Mint.
-- Unos 2 GB libres en disco y 2 GB de RAM o más.
-- Libres los puertos 8000 (websocket del robot), 8003 (OTA) y 8090 (panel). Si alguno está ocupado, `setup.sh`
-  te dice qué programa lo usa y cómo elegir otro (ver «Cambiar de puerto»).
-- Internet durante la instalación, para descargar las imágenes, el modelo de Vosk y la voz.
-- **Reserva la IP del equipo en tu router** (DHCP estático o «reserva de dirección»). Si cambia, el robot no lo
-  encuentra.
-- **Procesador**: en equipos antiguos sin AVX2, Piper tarda 2-3 s por cada trozo de frase. Para saber si el tuyo
-  lo tiene: `grep -c avx2 /proc/cpuinfo` (0 = no lo tiene). Si no lo tiene, tus opciones son EdgeTTS (ver «La
-  voz») o un equipo más moderno.
+**Si falta Docker**, `setup.sh` te muestra estas mismas líneas ya rellenadas con los datos de tu sistema. Son las
+de la [guía oficial](https://docs.docker.com/engine/install/ubuntu/); en Linux Mint, la línea `Suites` usa el
+código de la versión de Ubuntu en que se basa (`UBUNTU_CODENAME`):
+
+```bash
+sudo apt update
+sudo apt install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo usermod -aG docker $USER
+```
+
+Después **cierra la sesión o reinicia el equipo**. En Linux Mint, cerrar la sesión no basta: reinicia.
 
 ## Instalación
 
-    git clone https://github.com/latiddo/latiddo-server.git latiddo
-    cd latiddo
-    bash setup.sh
+```bash
+git clone https://github.com/latiddo/latiddo-server.git latiddo
+cd latiddo
+bash setup.sh
+```
 
 La instalación tarda **unos 15 minutos**, según tu conexión: la mayor parte es descargar la imagen del robot y
 construir el panel.
@@ -105,8 +136,10 @@ construir el panel.
    porque compila un ffmpeg mínimo para comprobar emisoras.
 6. Prepara la voz.
 
-Al terminar muestra la dirección del panel, el usuario, la contraseña y la **dirección OTA** del robot. **Apunta
-la contraseña**: no se guarda en ningún sitio. Para generar otra: `bash setup.sh --nueva-clave-panel`.
+Al terminar muestra la dirección del panel, el usuario, la contraseña y la **dirección OTA** del robot.
+
+> [!IMPORTANT]
+> **Apunta la contraseña**: no se guarda en ningún sitio. Para generar otra: `bash setup.sh --nueva-clave-panel`.
 
 Puedes repetir `bash setup.sh` cuando quieras. Nunca sobrescribe un `.env` o un `.config.yaml` que ya existan:
 solo pone al día en el `.config.yaml` la IP y los puertos (con una copia antes). Tus datos viven en `datos/` y
@@ -116,13 +149,15 @@ solo pone al día en el `.config.yaml` la IP y los puertos (con una copia antes)
 
 Los puertos se guardan en `.env`. Para cambiar uno, pásalo al ejecutar `setup.sh`:
 
-    LATIDDO_PUERTO_PANEL=8091 bash setup.sh   # panel (8090 de serie)
-    LATIDDO_PUERTO_OTA=8013 bash setup.sh     # dirección OTA (8003)
-    LATIDDO_PUERTO_WS=8010 bash setup.sh      # websocket del robot (8000)
+| Puerto de serie | Para qué | Para cambiarlo (ejemplo) |
+|---|---|---|
+| 8090 | Panel | `LATIDDO_PUERTO_PANEL=8091 bash setup.sh` |
+| 8003 | Dirección OTA | `LATIDDO_PUERTO_OTA=8013 bash setup.sh` |
+| 8000 | Websocket del robot | `LATIDDO_PUERTO_WS=8010 bash setup.sh` |
+| ninguno | Voz (Piper) | No usa ningún puerto de tu equipo: el robot y el panel la ven por la red interna de Docker |
 
 Si cambias el de la OTA o el del websocket con el robot ya conectado, vuelve a ponerle su dirección OTA (ver
-«Conectar el robot»). La voz (Piper) no usa ningún puerto de tu equipo: el robot y el panel la ven por la red
-interna de Docker.
+[Conectar el robot](#conectar-el-robot)). Todos son solo para tu red local (ver [Seguridad](#seguridad)).
 
 ## Conectar el robot
 
@@ -189,11 +224,12 @@ Dónde crear la clave, en la web oficial de cada proveedor:
   rápido (por ejemplo, Claude Haiku).
 - **Ollama (tu equipo)**: un Ollama que ya tengas, en este equipo o en otro de casa (ver abajo). Sin clave y
   sin coste por uso.
-- **Groq, plan gratis**:
-  - **Para el oído**, recomendado y funciona hoy: elige Groq en la tarjeta **Oído**. Si Groq falla o se pasa
-    del límite, esa frase la entiende Vosk en local.
-  - **Para el cerebro, hoy no cabe en el plan gratis**: admite unos 8.000 tokens por minuto, menos de lo que
-    ocupa una sola frase. Será viable cuando el firmware recorte sus herramientas.
+- **Groq, plan gratis, para el cerebro: hoy no cabe**. Admite unos 8.000 tokens por minuto, menos de lo que
+  ocupa una sola frase. Será viable cuando el firmware recorte sus herramientas.
+
+> [!TIP]
+> **Groq, plan gratis, para el oído**: recomendado y funciona hoy. Elige Groq en la tarjeta **Oído**. Si Groq
+> falla o se pasa del límite, esa frase la entiende Vosk en local.
 
 ### Un Ollama que ya tienes
 
@@ -208,12 +244,14 @@ En la tarjeta **Cerebro**, elige **Ollama (tu equipo)**:
 Ollama solo atiende a su propio equipo salvo que lo arranques con `OLLAMA_HOST=0.0.0.0`. En Linux, con el
 servicio de Ollama:
 
-    sudo systemctl edit ollama
-    # añade:
-    #   [Service]
-    #   Environment="OLLAMA_HOST=0.0.0.0"
-    #   Environment="OLLAMA_CONTEXT_LENGTH=16384"
-    sudo systemctl restart ollama
+```bash
+sudo systemctl edit ollama
+# añade:
+#   [Service]
+#   Environment="OLLAMA_HOST=0.0.0.0"
+#   Environment="OLLAMA_CONTEXT_LENGTH=16384"
+sudo systemctl restart ollama
+```
 
 `OLLAMA_CONTEXT_LENGTH` hace falta porque cada frase del robot ocupa unos 9.000-13.000 tokens. Con un contexto
 más corto, Ollama recorta las instrucciones y las herramientas. Abre también el puerto 11434 en el cortafuegos de
@@ -234,15 +272,17 @@ clave, el panel te pedirá que la pongas antes otra vez.
 
 ## Qué sale de tu casa
 
+🏠 se hace en tu equipo · ☁️ sale a internet
+
 | Parte | Dónde se hace | Qué sale de tu casa |
 |---|---|---|
-| Cerebro | En el proveedor que elijas, o en tu Ollama | Cada frase que dices (ya en texto), la conversación y la personalidad. Con Ollama, nada |
-| Oído | En tu equipo con Vosk (por defecto), o en Groq si lo eliges | Con Groq, el audio de cada frase |
-| Voz | En tu equipo con Piper (por defecto), o en Microsoft si eliges EdgeTTS | Con EdgeTTS, el texto de cada respuesta |
-| Memoria | En tu equipo (`datos/robot/`). Viene apagada | Nada más: el resumen lo hace el cerebro que ya elegiste. Solo sale a Mem0 si eliges el modo «Nube» |
-| Música | La emisora que tú pongas | La petición del audio a esa emisora |
-| Tiempo | Open-Meteo | El nombre de la ciudad, solo cuando preguntas por el tiempo |
-| Búsqueda web | Solo si pones una clave de Tavily o Firecrawl en el portal del robot | La búsqueda, que hace el propio robot, no este servidor |
+| **Cerebro** | ☁️ En el proveedor que elijas · 🏠 o en tu Ollama | Cada frase que dices (ya en texto), la conversación y la personalidad. Con Ollama, nada |
+| **Oído** | 🏠 En tu equipo con Vosk (por defecto) · ☁️ o en Groq si lo eliges | Con Groq, el audio de cada frase |
+| **Voz** | 🏠 En tu equipo con Piper (por defecto) · ☁️ o en Microsoft si eliges EdgeTTS | Con EdgeTTS, el texto de cada respuesta |
+| **Memoria** | 🏠 En tu equipo (`datos/robot/`). Viene apagada | Nada más: el resumen lo hace el cerebro que ya elegiste. Solo sale a Mem0 si eliges el modo «Nube» |
+| **Música** | ☁️ La emisora que tú pongas | La petición del audio a esa emisora |
+| **Tiempo** | ☁️ Open-Meteo | El nombre de la ciudad, solo cuando preguntas por el tiempo |
+| **Búsqueda web** | ☁️ Solo si pones una clave de Tavily o Firecrawl en el portal del robot | La búsqueda, que hace el propio robot, no este servidor |
 
 ## La voz
 
@@ -251,6 +291,7 @@ puedes cambiar de voz, de velocidad y de motor. Cada voz de Piper tiene su licen
 [AVISOS_TERCEROS.md](AVISOS_TERCEROS.md) y en el panel, en **Avanzado › Acerca de**, con la atribución que pide
 la voz Sharvard.
 
+> [!CAUTION]
 > **EdgeTTS**: usa el servicio en línea de voz de Microsoft Edge a través de un acceso no documentado ni
 > ofrecido por Microsoft para terceros. Puede dejar de funcionar sin aviso y tu texto se envía a Microsoft.
 > Viene desactivado; por defecto el robot habla con Piper, en local.
@@ -277,41 +318,30 @@ activarla en el panel de Latiddo.».
 
 ## Problemas frecuentes
 
-**El robot no se conecta.**
-
-- Mismo wifi: el robot y el equipo tienen que estar en la misma red, no en la de invitados.
-- La IP: comprueba la del equipo con `hostname -I` y que coincide con la de la dirección OTA. Si ha cambiado,
-  reserva la IP en el router (ver «Requisitos»).
-- La dirección OTA, con la barra final. Ábrela desde el navegador del móvil, en la misma red: si está bien,
-  contesta «La dirección OTA funciona. El robot recibirá esta dirección de websocket:
-  ws://<IP>:8000/xiaozhi/v1/». Si da 404, falta la barra.
-- El cortafuegos: los puertos **8000** y **8003** (o los que hayas elegido) tienen que llegar desde tu red. Con ufw, ábrelos solo para
-  la red local, por ejemplo `sudo ufw allow from 192.168.0.0/16 to any port 8000,8003 proto tcp` (ajústalo a tu
-  red). Docker suele publicar sus puertos por delante de ufw, así que normalmente ufw no es el problema.
-
-**No te entiende bien.** En la tarjeta **Oído**, elige **Groq** (plan gratis, con tu clave). El audio de cada
-frase irá a Groq.
-
-**La voz tarda en salir.** En la tarjeta **Voz**, elige **EdgeTTS** (el texto irá a Microsoft), o usa un equipo
-con AVX2 (ver «Requisitos»).
+| Síntoma | Solución |
+|---|---|
+| **El robot no se conecta** | **Mismo wifi**: el robot y el equipo tienen que estar en la misma red, no en la de invitados.<br><br>**La IP**: comprueba la del equipo con `hostname -I` y que coincide con la de la dirección OTA. Si ha cambiado, reserva la IP en el router (ver [Requisitos](#requisitos)).<br><br>**La dirección OTA, con la barra final**: ábrela desde el navegador del móvil, en la misma red. Si está bien, contesta «La dirección OTA funciona. El robot recibirá esta dirección de websocket: ws://&lt;IP&gt;:8000/xiaozhi/v1/». Si da 404, falta la barra.<br><br>**El cortafuegos**: los puertos **8000** y **8003** (o los que hayas elegido) tienen que llegar desde tu red. Con ufw, ábrelos solo para la red local, por ejemplo `sudo ufw allow from 192.168.0.0/16 to any port 8000,8003 proto tcp` (ajústalo a tu red). Docker suele publicar sus puertos por delante de ufw, así que normalmente ufw no es el problema. |
+| **No te entiende bien** | En la tarjeta **Oído**, elige **Groq** (plan gratis, con tu clave). El audio de cada frase irá a Groq. |
+| **La voz tarda en salir** | En la tarjeta **Voz**, elige **EdgeTTS** (el texto irá a Microsoft), o usa un equipo con AVX2 (ver [Requisitos](#requisitos)). |
+| **Quieres deshacer un cambio** | En el panel, **Avanzado › Historial de cambios**: «Volver a esta versión» deshace ese guardado y los posteriores. Solo funciona con el robot libre (sin conversación y 60 s sin actividad). |
+| **Has perdido la contraseña del panel** | `bash setup.sh --nueva-clave-panel` |
 
 **Ver los registros:**
 
-    docker compose logs -f xiaozhi-esp32-server   # el robot
-    docker compose logs -f latiddo-panel          # el panel
-    docker compose logs --tail 50 piper-tts       # la voz
-
-**Deshacer un cambio.** En el panel, **Avanzado › Historial de cambios**: «Volver a esta versión» deshace ese
-guardado y los posteriores. Solo funciona con el robot libre (sin conversación y 60 s sin actividad).
-
-**He perdido la contraseña del panel.** `bash setup.sh --nueva-clave-panel`.
+```bash
+docker compose logs -f xiaozhi-esp32-server   # el robot
+docker compose logs -f latiddo-panel          # el panel
+docker compose logs --tail 50 piper-tts       # la voz
+```
 
 ## Seguridad
 
 Antes de instalarlo, ten en cuenta esto:
 
-- **Solo para tu red local.** El panel (8090) y el robot (8000 y 8003) usan HTTP sin cifrar. No abras esos
-  puertos en el router ni los publiques en internet. La voz (Piper) no publica ningún puerto.
+> [!WARNING]
+> **Solo para tu red local.** El panel (8090) y el robot (8000 y 8003) usan HTTP sin cifrar. **No abras esos
+> puertos en el router** ni los publiques en internet. La voz (Piper) no publica ningún puerto.
+
 - **El componente «aplicador» tiene acceso al socket de Docker**, que equivale a ser root en el equipo:
   - está en una red interna sin puertos;
   - solo atiende al panel, con un token;
@@ -327,31 +357,41 @@ Antes de instalarlo, ten en cuenta esto:
 
 ## Uso diario
 
-    docker compose ps                         # estado
-    docker compose logs -f xiaozhi-esp32-server   # registros del robot
-    docker compose restart xiaozhi-esp32-server   # reiniciar el robot
-    bash setup.sh                             # tras actualizar el repositorio (git pull)
+```bash
+docker compose ps                             # estado
+docker compose logs -f xiaozhi-esp32-server   # registros del robot
+docker compose restart xiaozhi-esp32-server   # reiniciar el robot
+bash setup.sh                                 # tras actualizar el repositorio (git pull)
+```
 
-## Desinstalar
+<details>
+<summary><b>Desinstalar</b></summary>
 
-> **Esto borra tus claves de API, la memoria del robot, el historial de cambios y la contraseña del panel.** No
+> ⚠️ **Esto borra tus claves de API, la memoria del robot, el historial de cambios y la contraseña del panel.** No
 > se puede deshacer. Antes, si quieres, devuelve el robot a la nube (ver «Volver a la nube de xiaozhi.me»).
 
 Desde la carpeta `latiddo`:
 
-    docker compose down
-    sudo rm -rf datos piper/voces .env
+```bash
+docker compose down
+sudo rm -rf datos piper/voces .env
+```
 
 Hace falta `sudo` porque el robot crea algunos archivos como root. Para liberar también el espacio de las
 imágenes, usa `docker compose down --rmi all` en lugar de `docker compose down`. Después ya puedes borrar la
 carpeta `latiddo`.
 
-## Pruebas
+</details>
 
-    docker compose build latiddo-panel
-    bash panel/tests/correr_todas.sh          # panel: 16 baterías en contenedores desechables y sin red
-    bash robot/pruebas/correr.sh              # robot: sin_cerebro, [limite], [oido], OTA en español y música apagada
-    python3 herramientas/prueba_detectores.py # detectores de secretos del pre-commit (gitleaks y comprobador)
+<details>
+<summary><b>Pruebas</b></summary>
+
+```bash
+docker compose build latiddo-panel
+bash panel/tests/correr_todas.sh          # panel: 16 baterías en contenedores desechables y sin red
+bash robot/pruebas/correr.sh              # robot: sin_cerebro, [limite], [oido], OTA en español y música apagada
+python3 herramientas/prueba_detectores.py # detectores de secretos del pre-commit (gitleaks y comprobador)
+```
 
 Las pruebas no tocan nada de lo que está en marcha:
 
@@ -359,7 +399,10 @@ Las pruebas no tocan nada de lo que está en marcha:
   valores de prueba;
 - el robot siempre usa la plantilla.
 
-## Estructura
+</details>
+
+<details>
+<summary><b>Estructura del repositorio</b></summary>
 
     compose.yml            los 4 servicios (imágenes de terceros fijadas por digest; el panel se construye aquí)
     setup.sh               instalación (se puede repetir)
@@ -373,6 +416,8 @@ Las pruebas no tocan nada de lo que está en marcha:
     docs/                  imágenes del README
     datos/, piper/voces/   tu instalación (no van al repositorio)
 
+</details>
+
 ## Licencia
 
 [PolyForm Noncommercial 1.0.0](LICENSE): puedes usarlo, estudiarlo y modificarlo con fines **no comerciales**.
@@ -381,6 +426,29 @@ No es una licencia de código abierto. Las excepciones son:
 - `robot/parches/` es MIT;
 - los componentes de terceros conservan sus licencias, recogidas en [AVISOS_TERCEROS.md](AVISOS_TERCEROS.md) y
   en el panel (**Avanzado › Acerca de**, con la versión).
+
+<details>
+<summary><b>Licencias de terceros (resumen)</b></summary>
+
+| Componente | Para qué | Licencia |
+|---|---|---|
+| xiaozhi-esp32-server | el robot | MIT |
+| Vosk y el modelo `vosk-model-small-es-0.42` | oído local | Apache-2.0 |
+| Piper (`piper-tts` 1.3.0) | voz local | GPL-3.0-or-later |
+| piper-tts-http-server | servidor HTTP de la voz | MIT |
+| Voz `es_ES-sharvard-medium` (y su voz 2) | voz por defecto | CC BY 3.0, con atribución |
+| Resto de voces del catálogo | otras voces | la de cada una (algunas, solo no comercial) |
+| edge-tts | voz EdgeTTS (desactivada) | LGPLv3 (salvo un archivo MIT) |
+| FFmpeg 7.1.5 | comprobar emisoras | LGPL-3.0-or-later |
+| FastAPI, Uvicorn, PyYAML, HTTPX, tzdata | el panel | MIT, BSD-3-Clause, MIT, BSD-3-Clause, Apache-2.0 |
+| Imagen base python:3.12-slim | el panel | PSF License; Debian: licencias de cada paquete |
+| Open-Meteo | el tiempo | datos CC BY 4.0; su API gratuita es para uso no comercial |
+| gitleaks | hook pre-commit | MIT |
+
+El detalle (atribuciones completas, voces del catálogo y servicios en línea) está en
+[AVISOS_TERCEROS.md](AVISOS_TERCEROS.md).
+
+</details>
 
 Required Notice: Latiddo (hola@latiddo.com)
 

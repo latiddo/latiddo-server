@@ -83,18 +83,28 @@ fi
 
 # --------------------------------------------------------------------------------------------- 1. comprobaciones
 paso "1/8 Comprobando el equipo"
+# Solo Ubuntu 22.04+ y derivados (Linux Mint 21+…): los comandos de Docker y todo lo demás usan el repositorio de
+# Ubuntu, con el código de la Ubuntu en que se basa (UBUNTU_CODENAME). En otro sistema (Debian puro, Fedora…) se para.
+UBUNTU_ANTIGUAS=(trusty utopic vivid wily xenial yakkety zesty artful bionic cosmic disco eoan focal groovy hirsute impish)
 ID=""; ID_LIKE=""; UBUNTU_CODENAME=""; VERSION_CODENAME=""; PRETTY_NAME=""
 if [ -r /etc/os-release ]; then
   # shellcheck source=/dev/null
   . /etc/os-release
-  if [ "${ID:-}" = ubuntu ] || [[ " ${ID_LIKE:-} " == *" ubuntu "* ]]; then ok "Sistema: ${PRETTY_NAME:-$ID}"
-  else aviso "Sistema: ${PRETTY_NAME:-desconocido}. Solo se ha probado en Ubuntu y derivados (Linux Mint); sigo igualmente."; fi
+fi
+CODIGO_UBUNTU="${UBUNTU_CODENAME:-}"
+if [ -z "$CODIGO_UBUNTU" ] && [ "${ID:-}" = ubuntu ]; then CODIGO_UBUNTU="${VERSION_CODENAME:-}"; fi
+if { [ "${ID:-}" = ubuntu ] || [[ " ${ID_LIKE:-} " == *" ubuntu "* ]]; } && [ -n "$CODIGO_UBUNTU" ] \
+   && [[ " ${UBUNTU_ANTIGUAS[*]} " != *" $CODIGO_UBUNTU "* ]]; then
+  ok "Sistema: ${PRETTY_NAME:-$ID} (base Ubuntu: $CODIGO_UBUNTU)"
+else
+  para "Sistema no soportado: Latiddo funciona en Ubuntu 22.04+ y derivados como Linux Mint 21+." \
+    "Este equipo: ${PRETTY_NAME:-sin /etc/os-release}${CODIGO_UBUNTU:+ (base Ubuntu: $CODIGO_UBUNTU)}." \
+    "No sigo: la instalación (también los comandos de Docker) es para Ubuntu y sus derivados."
 fi
 [ "$(id -u)" -ne 0 ] || para "No ejecutes setup.sh como root (ni con sudo)." "Hazlo con tu usuario normal, que debe estar en el grupo docker."
 command -v python3 >/dev/null || para "Falta python3." "Instálalo con:  sudo apt install python3"
 command -v curl >/dev/null || para "Falta curl." "Instálalo con:  sudo apt install curl"
 
-CODIGO_UBUNTU="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"   # en Linux Mint, el de la Ubuntu en que se basa
 comandos_docker() {  # los de la guía oficial (docs.docker.com/engine/install/ubuntu), ya con los datos de ESTE equipo
   local arq; arq=$(dpkg --print-architecture 2>/dev/null || echo amd64)
   printf '%s\n' \
@@ -106,7 +116,7 @@ comandos_docker() {  # los de la guía oficial (docs.docker.com/engine/install/u
     "  sudo install -m 0755 -d /etc/apt/keyrings" \
     "  sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc" \
     "  sudo chmod a+r /etc/apt/keyrings/docker.asc" \
-    "  printf 'Types: deb\\nURIs: https://download.docker.com/linux/ubuntu\\nSuites: ${CODIGO_UBUNTU:-<código de tu Ubuntu>}\\nComponents: stable\\nArchitectures: $arq\\nSigned-By: /etc/apt/keyrings/docker.asc\\n' | sudo tee /etc/apt/sources.list.d/docker.sources" \
+    "  printf 'Types: deb\\nURIs: https://download.docker.com/linux/ubuntu\\nSuites: $CODIGO_UBUNTU\\nComponents: stable\\nArchitectures: $arq\\nSigned-By: /etc/apt/keyrings/docker.asc\\n' | sudo tee /etc/apt/sources.list.d/docker.sources" \
     "  sudo apt update" \
     "  sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin" \
     "  sudo usermod -aG docker \$USER" "" \
@@ -183,7 +193,7 @@ AVX2=$(grep -qw avx2 /proc/cpuinfo && echo sí || echo no)
 GPU=$(ls /dev/nvidia0 >/dev/null 2>&1 && echo sí || echo no)
 ok "Equipo: ${NUCLEOS} núcleos, ${RAM_MB} MB de RAM, AVX2: $AVX2, GPU NVIDIA: $GPU"
 [ "$RAM_MB" -ge 2000 ] || aviso "Con menos de 2 GB de RAM el robot puede ir justo."
-[ "$AVX2" = sí ] || aviso "Sin AVX2, la voz local (Piper) tarda 2-3 s por trozo de frase. Más rápida: EdgeTTS (tarjeta Voz)."
+[ "$AVX2" = sí ] || aviso "Sin AVX2 la voz local puede tardar algo más en equipos antiguos. Si la notas lenta, prueba EdgeTTS (tarjeta Voz)."
 
 # --------------------------------------------------------------------------------------------- 3. Vosk
 paso "3/8 Oído local (Vosk, modelo pequeño en español)"

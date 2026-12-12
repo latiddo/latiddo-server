@@ -74,14 +74,14 @@ ellas hay que compilar el firmware con tu dirección en `CONFIG_OTA_URL`.
 
 | | Qué hace falta |
 |---|---|
-| **Sistema** | Ubuntu 22.04 o posterior, o un derivado como Linux Mint 21 o posterior |
+| **Sistema** | Ubuntu 22.04 o posterior, o un derivado como Linux Mint 21 o posterior. En otro sistema (Debian puro, por ejemplo), `setup.sh` se para |
 | **Docker** | **Docker Engine con Compose v2**. `setup.sh` comprueba que estén, pero no los instala (ver abajo) |
 | **Programas** | `python3` y `curl`, que vienen de serie en Ubuntu y Mint |
 | **Disco y memoria** | Unos 2 GB libres en disco y 2 GB de RAM o más |
 | **Puertos** | Libres el 8000 (websocket del robot), el 8003 (OTA) y el 8090 (panel). Si alguno está ocupado, `setup.sh` te dice qué programa lo usa y cómo elegir otro (ver [Cambiar de puerto](#cambiar-de-puerto)) |
 | **Internet** | Durante la instalación, para descargar las imágenes, el modelo de Vosk y la voz |
 | **IP fija** | **Reserva la IP del equipo en tu router** (DHCP estático o «reserva de dirección»). Si cambia, el robot no lo encuentra |
-| **Procesador** | En equipos antiguos sin AVX2, Piper tarda 2-3 s por cada trozo de frase. Para saber si el tuyo lo tiene: `grep -c avx2 /proc/cpuinfo` (0 = no lo tiene). Si no lo tiene, tus opciones son EdgeTTS (ver [La voz](#la-voz)) o un equipo más moderno |
+| **Procesador** | Sin AVX2 la voz local puede tardar algo más en equipos antiguos. Si la notas lenta, prueba EdgeTTS (tarjeta **Voz**, ver [La voz](#la-voz)). Para saber si el tuyo tiene AVX2: `grep -c avx2 /proc/cpuinfo` (0 = no lo tiene) |
 
 > [!NOTE]
 > **Windows y macOS no están soportados por ahora.** Windows con WSL2 está previsto.

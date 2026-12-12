@@ -1,0 +1,29 @@
+# gitleaks en cada push y en cada pull request: TODO el historial, con las reglas de serie y con las propias de
+# .gitleaks.toml (las mismas que el pre-commit de .githooks). Si encuentra algo, la ejecución falla.
+# Sin gitleaks-action (en organizaciones pide licencia): la imagen oficial de gitleaks, fijada por digest (v8.30.1).
+name: gitleaks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0          # todo el historial
+          persist-credentials: false
+      - name: gitleaks (reglas de serie + .gitleaks.toml), todo el historial
+        run: |
+          docker run --rm --network none -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --redact --no-banner --exit-code 1 --config /repo/.gitleaks.toml /repo
+      - name: gitleaks (solo reglas de serie), todo el historial
+        run: |
+          docker run --rm --network none -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --redact --no-banner --exit-code 1 /repo

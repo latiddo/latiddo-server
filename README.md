@@ -84,7 +84,7 @@ ellas hay que compilar el firmware con tu dirección en `CONFIG_OTA_URL`.
 
 ## Instalación
 
-    git clone TODO-PUBLICAR:url-del-repositorio latiddo
+    git clone https://github.com/latiddo/latiddo-server.git latiddo
     cd latiddo
     bash setup.sh
 

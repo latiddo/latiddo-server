@@ -107,6 +107,12 @@ sec = ed[ed.index('id="sec-conectar"'):ed.index('id="sec-personalidad"')]
 caso("Muestra la dirección OTA en un campo de solo lectura", re.search(r'<input[^>]*id="ota-url"[^>]*readonly', sec) is not None
      and 'value="http://10.9.8.7:8003/xiaozhi/ota/"' in sec, sec[:600])
 caso("Botón «Copiar» y estado", 'id="ota-copiar"' in sec and 'id="ota-estado"' in sec)
+_js = html[html.index("fetch('/api/robot/conexion')"):][:900]
+caso("Etiqueta verde «conectado» SOLO con un robot conectado ahora", _js.count('badge si') == 1
+     and "if (d.conectado_ahora) est.innerHTML = '<span class=\"badge si\">conectado</span>" in _js)
+caso("Conectado hace un rato => gris «última conexión»; nunca => gris «sin conectar»",
+     "(d.segundos != null) est.innerHTML = '<span class=\"badge off\">última conexión</span>" in _js
+     and "(d.conectado_ahora === false) est.innerHTML = '<span class=\"badge off\">sin conectar</span>" in _js)
 caso("Pasos cortos (lista numerada)", '<ol class="pasos' in sec and sec.count("<li>") >= 3)
 caso("La página no lleva claves", not any(c in html for c in REALES))
 r = cw.get("/api/robot/conexion", headers=AUT)

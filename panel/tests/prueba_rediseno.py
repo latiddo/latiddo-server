@@ -145,9 +145,12 @@ peor = min(contraste(var(t, f"c-{k}"), var(t, fondo)) for t in (oscuro, claro) f
 caso("Contraste AA (>= 4,5:1) de los 8 colores en oscuro y claro, sobre tarjeta, fondo y campo", peor >= 4.5, f"{peor:.2f}")
 caso("Botón «Guardar y aplicar»: texto blanco sobre coral >= 4,5:1", contraste(var(oscuro, "coral-btn"), "#ffffff") >= 4.5
      and contraste(var(oscuro, "coral-hover"), "#ffffff") >= 4.5)
-_amb_o, _amb_c = contraste(var(oscuro, "ambar"), var(oscuro, "card")), contraste(var(oscuro, "ambar"), var(claro, "card"))
-caso(f"Marca: ámbar #E69500 (el del corazón); en oscuro >= 4,5:1 ({_amb_o:.1f}:1). En claro {_amb_c:.1f}:1: solo «dd» y «.»",
-     var(oscuro, "ambar") == "#e69500" and _amb_o >= 4.5 and 2.3 < _amb_c < 2.5)
+_amb_o, _amb_c = contraste(var(oscuro, "ambar"), var(oscuro, "card")), contraste(var(claro, "ambar"), var(claro, "card"))
+_h = lambda c: __import__("colorsys").rgb_to_hls(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))[0] * 360  # noqa: E731
+caso(f"Marca: ámbar #E69500 (el del corazón) en oscuro, >= 4,5:1 ({_amb_o:.1f}:1)", var(oscuro, "ambar") == "#e69500" and _amb_o >= 4.5)
+caso(f"Marca en claro: variante más oscura del mismo tono, >= 3:1 sobre la cabecera ({_amb_c:.1f}:1) y sobre el fondo "
+     f"({contraste(var(claro, 'ambar'), var(claro, 'bg')):.1f}:1)", var(claro, "ambar") == "#b87700" and _amb_c >= 3
+     and contraste(var(claro, "ambar"), var(claro, "bg")) >= 3 and abs(_h(var(claro, "ambar")) - _h(var(oscuro, "ambar"))) < 1)
 caso("Pantallas estrechas: resumen en 2x2", re.search(r"@media \(max-width:820px\)\{\.resumen\{grid-template-columns:repeat\(2,", css) is not None)
 
 print("4. Página con Piper")

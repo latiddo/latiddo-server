@@ -338,13 +338,15 @@ CSS = """
 /* Tema OSCURO por defecto; [data-tema=claro] lo cambia. Contrastes verificados WCAG AA (texto >= 4,5:1).
    Cada tarjeta tiene su color (--c): borde completo de 1 px y titulo/icono. El coral de Latiddo es SOLO
    para los botones «Guardar y aplicar». La marca de la cabecera es el corazón (/favicon.svg) y «Latiddo.» con la
-   doble «dd» y el punto en ámbar de marca (--ambar, el mismo color del contorno del corazón). */
+   doble «dd» y el punto en ámbar de marca (--ambar, el mismo color del contorno del corazón: #E69500 en oscuro;
+   en claro, el mismo tono más oscuro #B87700, 3,7:1 sobre la cabecera blanca, para pasar de 3:1 como texto grande). */
 :root{color-scheme:dark;--bg:#0e0e10;--card:#17171b;--card-hover:#1d1d23;--campo:#0f0f12;--ink:#ececef;--muted:#a6a6b0;--line:#2a2a31;
 --coral-btn:#c93d52;--coral-hover:#b3344a;--ambar:#E69500;
 --c-pers:#b0a9ec;--c-tiempo:#5dcaa5;--c-voz:#ef9f27;--c-cerebro:#85b7eb;--c-mem:#97c459;--c-musica:#ed93b1;--c-oido:#d9c24a;--c-gris:#9aa0ad;
 --local:#6ee7a0;--local-bg:#123323;--nube:#a9c1ff;--nube-bg:#18254a;--off:#b4b4bd;--off-bg:#26262c;
 --warn-bg:#2a2212;--warn-line:#6b5520;--mal:#ff8f9d;--err-bg:#2b1418;--err-line:#6e2a35}
 :root[data-tema=claro]{color-scheme:light;--bg:#f6f4f1;--card:#fff;--card-hover:#faf8f5;--campo:#faf8f5;--ink:#1f1d1b;--muted:#6b665f;--line:#e7e2db;
+--ambar:#B87700;
 --c-pers:#5b4fc0;--c-tiempo:#0d7356;--c-voz:#8f5200;--c-cerebro:#245f9e;--c-mem:#3d6b12;--c-musica:#ba2c5b;--c-oido:#735f00;--c-gris:#5b616c;
 --local:#1f7a4d;--local-bg:#e6f4ec;--nube:#2f5fb3;--nube-bg:#e8eefa;--off:#6b665f;--off-bg:#efece8;
 --warn-bg:#fff6e0;--warn-line:#f0d58a;--mal:#b4233a;--err-bg:#fdecee;--err-line:#f3b6be}
@@ -2054,7 +2056,8 @@ pintarTema();
     try {
       const d = await (await fetch('/api/robot/conexion')).json();
       if (d.conectado_ahora) est.innerHTML = '<span class="badge si">conectado</span> Hay un robot conectado ahora.';
-      else if (d.segundos != null) est.innerHTML = '<span class="badge si">conectado</span> Un robot se conectó ' + esc(hace(d.segundos)) + '.';
+      else if (d.segundos != null) est.innerHTML = '<span class="badge off">última conexión</span> Ahora no hay ningún robot conectado; el último se conectó '
+        + esc(hace(d.segundos)) + '.';  // verde solo si hay uno conectado AHORA
       else if (d.conectado_ahora === false) est.innerHTML = '<span class="badge off">sin conectar</span> Aún no se ha conectado ningún robot'
         + ' (en los últimos ' + esc(d.ventana_dias || 7) + ' días). Sigue los pasos de abajo.';
       else est.textContent = 'No se ha podido comprobar si se ha conectado algún robot.';

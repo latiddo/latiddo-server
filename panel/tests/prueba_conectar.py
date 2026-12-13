@@ -114,6 +114,10 @@ caso("Conectado hace un rato => gris «última conexión»; nunca => gris «sin 
      "(d.segundos != null) est.innerHTML = '<span class=\"badge off\">última conexión</span>" in _js
      and "(d.conectado_ahora === false) est.innerHTML = '<span class=\"badge off\">sin conectar</span>" in _js)
 caso("Pasos cortos (lista numerada)", '<ol class="pasos' in sec and sec.count("<li>") >= 3)
+caso("Paso 2: red del robot con los dos nombres (oficial y Latiddo) y aviso de que puede variar",
+     'Conéctate a la red que crea el robot (<span class="mono">Xiaozhi-XXXX</span> con el firmware oficial, '
+     '<span class="mono">Latiddo-XXXX</span> con el firmware de Latiddo; el nombre puede variar según el firmware) '
+     'y abre <span class="mono">http://192.168.4.1</span>.' in sec, sec[-900:])
 caso("La página no lleva claves", not any(c in html for c in REALES))
 r = cw.get("/api/robot/conexion", headers=AUT)
 caso("/api/robot/conexion: solo los 3 campos (nada del dispositivo)", r.status_code == 200 and r.json() == {"conectado_ahora": False, "segundos": 3700, "ventana_dias": 7}, r.text)

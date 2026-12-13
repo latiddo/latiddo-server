@@ -1018,7 +1018,7 @@ def tarjeta_conectar(url: str) -> str:
     <p id="ota-estado" class="ayuda" aria-live="polite">Comprobando si se ha conectado algún robot…</p>
     <ol class="pasos ayuda">
       <li>Pon el robot en modo configuración wifi: pulsa <b>BOOT</b> mientras arranca (en algunas Waveshare, <b>3 veces PWR</b>).</li>
-      <li>Conéctate a la red <span class="mono">Xiaozhi-XXXX</span> que crea y abre <span class="mono">http://192.168.4.1</span>.</li>
+      <li>Conéctate a la red que crea el robot (<span class="mono">Xiaozhi-XXXX</span> con el firmware oficial, <span class="mono">Latiddo-XXXX</span> con el firmware de Latiddo; el nombre puede variar según el firmware) y abre <span class="mono">http://192.168.4.1</span>.</li>
       <li>En <b>Avanzado</b>, pega esta dirección en <b>URL OTA personalizada</b> (con la barra final) y pulsa <b>Guardar</b>.</li>
       <li>En <b>Configuración Wi-Fi</b>, elige tu red y pulsa <b>Conectar</b> (o apaga y enciende el robot).</li>
     </ol>

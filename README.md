@@ -203,9 +203,11 @@ robot**, con un botón «Copiar», los pasos y si ya se ha conectado algún robo
      ESP32-S3-Touch-LCD-1.54, **3 pulsaciones seguidas de PWR**;
    - **otras placas**: mira su carpeta en `main/boards/` del firmware oficial.
 
-   El robot avisa con un sonido, crea una red wifi llamada `Xiaozhi-XXXX` y, si tiene pantalla, muestra esa red
+   El robot avisa con un sonido, crea su propia red wifi y, si tiene pantalla, muestra el nombre de esa red
    y la dirección `http://192.168.4.1`.
-2. **Conéctate a esa red** con el móvil o el ordenador y abre `http://192.168.4.1`.
+2. **Conéctate a la red que crea el robot** (`Xiaozhi-XXXX` con el firmware oficial, `Latiddo-XXXX` con el
+   firmware de Latiddo; el nombre puede variar según el firmware) con el móvil o el ordenador y abre
+   `http://192.168.4.1`.
 3. **Pon la dirección OTA.** En la pestaña **Avanzado**, campo **URL OTA personalizada** (en la 2.6.0, dentro del
    grupo **OTA**), escribe la dirección OTA y pulsa **Guardar**.
 4. **Vuelve a tu wifi.** En la pestaña **Configuración Wi-Fi**, elige tu red y pulsa **Conectar**. Al

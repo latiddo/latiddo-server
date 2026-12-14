@@ -66,7 +66,7 @@ def diff(a, b):
 
 
 AVISO_GROQ = "Plan gratis con límite diario; si se supera, el robot no podrá responder hasta el día siguiente."
-AVISO_GEMINI = "En el plan gratis, Google puede usar las conversaciones para mejorar sus productos."
+AVISO_GEMINI = "En el plan gratis, Google usa las conversaciones para mejorar sus productos y pueden leerlas personas, salvo en el EEE (España incluida), Suiza y Reino Unido, donde no se usan para eso."
 
 # =========================================================================== A. catalogo
 print("A. Catálogo")

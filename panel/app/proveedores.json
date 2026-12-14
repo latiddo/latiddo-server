@@ -68,7 +68,7 @@
         "    api_key: \"\""
       ],
       "plan_gratis": true,
-      "aviso": "En el plan gratis, Google puede usar las conversaciones para mejorar sus productos.",
+      "aviso": "En el plan gratis, Google usa las conversaciones para mejorar sus productos y pueden leerlas personas, salvo en el EEE (España incluida), Suiza y Reino Unido, donde no se usan para eso.",
       "nota": "Usa la API de Google compatible con OpenAI (Google la marca como beta). Los Gemini 3 y 4 siempre piensan antes de responder: algo más de espera."
     },
     {

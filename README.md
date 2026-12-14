@@ -250,8 +250,13 @@ Dónde crear la clave, en la web oficial de cada proveedor:
 > **Coste:** cada frase envía unos **13.000 tokens**, porque incluye la descripción de las herramientas que manda
 > el firmware del robot. Revisa los precios de tu proveedor antes de elegir modelo.
 
-- **Claude, OpenAI, Gemini y DeepSeek**: de pago, con tu cuenta. Para conversar por voz conviene un modelo
+- **Claude, OpenAI y DeepSeek**: de pago, con tu cuenta. Para conversar por voz conviene un modelo
   rápido (por ejemplo, Claude Haiku).
+- **Gemini**: de pago o con plan gratis (con límites), con tu cuenta. En el plan gratis, Google usa las
+  conversaciones para mejorar sus productos y pueden leerlas revisores humanos, **salvo en el Espacio Económico
+  Europeo (España incluida), Suiza y el Reino Unido**: allí el plan gratis tiene las mismas condiciones que el de
+  pago y no se usan para eso. En el de pago, Google solo las guarda un tiempo limitado para detectar abusos.
+  Fuente: [condiciones de la API de Gemini](https://ai.google.dev/gemini-api/terms) (vigentes desde el 23/03/2026).
 - **Ollama (tu equipo)**: un Ollama que ya tengas, en este equipo o en otro de casa (ver abajo). Sin clave y
   sin coste por uso.
 - **Groq, plan gratis, para el cerebro: hoy no cabe**. Admite entre 8.000 y 12.000 tokens por minuto, según el modelo, menos de lo que

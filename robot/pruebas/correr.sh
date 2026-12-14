@@ -5,6 +5,7 @@
 #   ota_musica   parche [ota-es] (GET de la URL OTA en español) y música apagada (musica_apagada)  (--network none)
 #   oido         parche [oido] de asr/openai.py (idioma, tiempo máximo, caída a Vosk); necesita el modelo
 #                Vosk (datos/modelos/vosk, lo descarga setup.sh, u otra carpeta con VOSK_DIR=...)
+#   gemini       proveedor [oido-gemini] (asr/gemini.py, sobre el parche [oido]); servidor de Google falso; también Vosk
 # Config: la plantilla rellenada con valores de prueba (nunca la de la instalación).
 # Uso: bash robot/pruebas/correr.sh
 set -u
@@ -46,7 +47,10 @@ V=${VOSK_DIR:-$R/datos/modelos/vosk}
 if [ -d "$V/vosk-model-small-es-0.42" ]; then
   correr oido --network none -v "$TMP/config.yaml:$O/data/.config.yaml:ro" -v "$V:$O/models/vosk:ro" -v "$R/panel/app/prueba_oido.wav:/frase.wav:ro" \
     -v "$R/robot/parches/asr_openai.py:/parche.py:ro" -v "$TMP/asr_openai.orig.py:/orig.py:ro" -v "$T:/t:ro" "$IMG" -W ignore /t/prueba_oido.py
+  correr gemini --network none -v "$TMP/config.yaml:$O/data/.config.yaml:ro" -v "$V:$O/models/vosk:ro" -v "$R/panel/app/prueba_oido.wav:/frase.wav:ro" \
+    -v "$R/robot/parches/asr_openai.py:$O/core/providers/asr/openai.py:ro" -v "$R/robot/parches/asr_gemini.py:$O/core/providers/asr/gemini.py:ro" \
+    -v "$T:/t:ro" "$IMG" -W ignore /t/prueba_gemini.py
 else
-  echo "== oido: SALTADA (falta el modelo Vosk en $V; lo descarga setup.sh)"; mal=1
+  echo "== oido y gemini: SALTADAS (falta el modelo Vosk en $V; lo descarga setup.sh)"; mal=1
 fi
 exit $mal

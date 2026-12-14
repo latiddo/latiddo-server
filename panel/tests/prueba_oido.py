@@ -26,6 +26,8 @@ CFG = yaml.safe_load(TEXTO)
 FALSA = "CLAVE_FALSA_DE_PRUEBA_OIDO_GROQ"       # clave «tecleada» para el oído
 FALSA_LLM = "CLAVE_FALSA_DE_PRUEBA_CEREBRO_GROQ"    # clave del Cerebro Groq (para «la misma»)
 FALSA_OAI = "CLAVE_FALSA_DE_PRUEBA_OIDO_OPENAI"
+FALSA_GEM = "CLAVE_FALSA_DE_PRUEBA_OIDO_GEMINI"     # clave «tecleada» para el oído Gemini
+FALSA_GLLM = "CLAVE_FALSA_DE_PRUEBA_CEREBRO_GEMINI"  # clave del Cerebro Gemini (para «la misma»)
 
 TMP = Path(tempfile.mkdtemp())
 CONF = TMP / ".config.yaml"
@@ -62,7 +64,7 @@ def caso(nombre, cond, detalle=""):
 
 
 def sin_clave(texto):
-    return not any(c in texto for c in REALES + [FALSA, FALSA_LLM, FALSA_OAI])
+    return not any(c in texto for c in REALES + [FALSA, FALSA_LLM, FALSA_OAI, FALSA_GEM, FALSA_GLLM])
 
 
 def diff(a, b):
@@ -86,13 +88,19 @@ def modo(p):
 # base fija: robot en Vosk; el Cerebro Groq con clave (para «usar la misma clave»), el oído sin clave
 def oido_de_serie(t):
     """El config real cambia cuando se guarda desde el panel (p. ej. Groq con su clave). Las pruebas parten del oído DE SERIE:
-    Local, sin «language», «caida_vosk» ni «tiempo_maximo_s» en los bloques de nube y sin clave real en ellos (marcador de serie)."""
+    Local, sin «language», «caida_vosk» ni «tiempo_maximo_s» en los bloques de nube y sin clave real en ellos (marcador de serie).
+    GeminiASR no es de serie: si el config ya lo tiene (guardado desde el panel), se quita entero."""
     t = od.preparar(t, "local") if od.leer_oido(yaml.safe_load(t))["modo"] != "local" else t
-    lineas, bloque, out = t.split("\n"), None, []
+    lineas, bloque, out, seccion = t.split("\n"), None, [], None
     for ln in lineas:
+        s0 = re.match(r"^(\w+):", ln)
+        if s0:
+            seccion, bloque = s0.group(1), None
         m = re.match(r"^  (\w+):\s*(#.*)?$", ln)
         if m:
             bloque = m.group(1)
+        if seccion == "ASR" and bloque == "GeminiASR" and (m or ln.startswith("    ") or not ln.strip()):
+            continue
         if bloque in ("GroqASR", "OpenaiASR"):
             if re.match(r"^    (language|caida_vosk|tiempo_maximo_s):", ln):  # líneas que escribe el panel (o a mano)
                 continue
@@ -109,7 +117,7 @@ CB = yaml.safe_load(BASE)
 
 # =========================================================================== A. catálogo y lectura
 print("A. Catálogo y lectura")
-caso("Dos proveedores de nube, Groq primero", list(od.PROVEEDORES) == ["groq", "openai"])
+caso("Tres proveedores de nube, Groq primero (y Gemini desde el 14/12/2026)", list(od.PROVEEDORES) == ["groq", "openai", "gemini"])
 caso("URLs oficiales de transcripción", od.PROVEEDORES["groq"]["url"] == "https://api.groq.com/openai/v1/audio/transcriptions"
      and od.PROVEEDORES["openai"]["url"] == "https://api.openai.com/v1/audio/transcriptions")
 caso("Groq: turbo por defecto y large-v3; Plan gratis", od.PROVEEDORES["groq"]["modelo_defecto"] == "whisper-large-v3-turbo"
@@ -117,7 +125,9 @@ caso("Groq: turbo por defecto y large-v3; Plan gratis", od.PROVEEDORES["groq"]["
 caso("OpenAI: solo gpt-transcribe (los que se retiran en 2027 no se ofrecen); de pago",
      [m for m, _ in od.PROVEEDORES["openai"]["modelos"]] == ["gpt-transcribe"] and not od.PROVEEDORES["openai"]["plan_gratis"])
 caso("Idioma fijo «es»", od.IDIOMA == "es")
-caso("Bloques del catálogo = los del config de serie", all(od.PROVEEDORES[p]["bloque"] in CFG["ASR"] for p in od.PROVEEDORES) and "VoskASR" in CFG["ASR"])
+caso("Bloques del catálogo: los de serie están en el config; el que no (Gemini) trae su plantilla",
+     all(od.PROVEEDORES[p]["bloque"] in CFG["ASR"] for p in ("groq", "openai")) and "VoskASR" in CFG["ASR"]
+     and bool(od.PROVEEDORES["gemini"].get("plantilla")) and not any(od.PROVEEDORES[p].get("plantilla") for p in ("groq", "openai")))
 e = od.leer_oido(CB)
 caso("Config real: Local (Vosk) con el modelo español pequeño", e["modo"] == "local" and e["vosk"] == {"ok": True, "modelo": "vosk-model-small-es-0.42"}, e)
 caso("Lectura: Groq tiene la clave del Cerebro disponible (sin valor)", e["proveedores"]["groq"]["clave_cerebro"]["configurada"]
@@ -215,11 +225,13 @@ caso("Petición: URL oficial, POST, Bearer", str(PET[-1].url) == od.PROVEEDORES[
      and PET[-1].headers["authorization"] == f"Bearer {FALSA}")
 caso("Petición: model + language=es + el WAV tal cual", p.get("model") == "whisper-large-v3-turbo" and p.get("language") == "es"
      and p["file"][0] == "FILE" and p["file"][1].endswith(".wav") and p["file"][2] == va.AUDIO.read_bytes(), {k: (v if k != "file" else v[:2]) for k, v in p.items()})
+caso("Petición: pista prompt=Latiddo (nombre del robot, como el parche)", p.get("prompt") == "Latiddo", list(p))
 caso("Mide la latencia (número, en el paso 0a)", isinstance(r["latencia"], float) and re.search(r"audio de 3,6 s en español → respuesta en \d+,\d\d s \(subida incluida\)", r["pasos"][0]["detalle"]))
 caso("Lee el cupo diario de Groq (0c)", r["pasos"][2]["paso"] == "0c. Límites de la cuenta" and "admite 2.000 frases al día" in r["pasos"][2]["detalle"] and "quedan 1.999 hoy" in r["pasos"][2]["detalle"], r["pasos"])
 asyncio.run(va.validar("openai", "gpt-transcribe", FALSA_OAI, falso()))
 p = partes(PET[-1])
 caso("gpt-transcribe: languages[]=es y NO language (como el parche)", p.get("languages[]") == "es" and "language" not in p, list(p))
+caso("gpt-transcribe: también la pista prompt=Latiddo (como el parche)", p.get("prompt") == "Latiddo", list(p))
 r = asyncio.run(va.validar("groq", "whisper-large-v3-turbo", FALSA, falso(cuerpo={"text": "pues música para concentrarme y dime qué tiempo hará mañana en sevilla"})))
 caso("Como Vosk (11/12) => pasa, y dice dónde falla", r["ok"] and "falla en: pon" in r["pasos"][1]["detalle"], r["pasos"])
 r = asyncio.run(va.validar("groq", "whisper-large-v3-turbo", FALSA, falso(cuerpo={"text": "Put music to concentrate and tell me the weather in Seville."})))
@@ -320,10 +332,16 @@ ASR_RESP = {"v": (200, {"text": va.TEXTO_ESPERADO})}
 asgi = httpx.ASGITransport(app=ap.app)
 
 
+GEM_RESP = {"v": (200, {"candidates": [{"content": {"parts": [{"text": va.TEXTO_ESPERADO}]}, "finishReason": "STOP"}]})}
+
+
 async def enrutar(req):
     if req.url.host in ("api.groq.com", "api.openai.com"):
         PET.append(req)
         return httpx.Response(ASR_RESP["v"][0], json=ASR_RESP["v"][1])
+    if req.url.host == "generativelanguage.googleapis.com":
+        PET.append(req)
+        return httpx.Response(GEM_RESP["v"][0], json=GEM_RESP["v"][1])
     return await asgi.handle_async_request(req)
 
 _orig = httpx.AsyncClient
@@ -516,6 +534,189 @@ d = r.json()
 caso("C. …Local -> Nube sin volver a pegarla: prueba con la guardada, guarda y la clave no cambia", d["ok"] and len(PET) == n_antes + 1
      and PET[-1].headers["authorization"] == "Bearer " + FALSA and yaml.safe_load(CONF.read_text(encoding="utf-8"))["ASR"]["GroqASR"]["api_key"] == FALSA
      and sin_clave(r.text), d.get("pasos"))
+
+# =========================================================================== H. Gemini
+print("H. Gemini (14/12/2026): catálogo, bloque desde la plantilla, paso 0, montajes y web")
+g = od.PROVEEDORES["gemini"]
+caso("Catálogo: tipo gemini, URL base de Google, gemini-transcribe-1, Plan gratis y Cerebro gemini", od.tipo_de("gemini") == "gemini"
+     and g["url"] == "https://generativelanguage.googleapis.com/v1beta/models" and g["modelo_defecto"] == "gemini-transcribe-1"
+     and [m for m, _ in g["modelos"]] == ["gemini-transcribe-1"] and g["plan_gratis"] and g["cerebro"] == "gemini")
+caso("Aviso del plan gratis: 300 frases al día, Vosk al pasarse y el matiz del EEE (como el Cerebro)", len(g["aviso"]) <= 200
+     and all(x in g["aviso"] for x in ("300 frases", "Vosk", "EEE (España incluida)", "Suiza", "Reino Unido")), g["aviso"])
+caso("Necesita el parche [oido] Y su proveedor [oido-gemini]; Groq y OpenAI solo el parche", od.montajes_de("gemini") == [od.ASR_DESTINO, od.GEMINI_DESTINO]
+     and od.montajes_de("groq") == od.montajes_de("openai") == [od.ASR_DESTINO])
+caso("montado(): hace falta todo", od.montado("gemini", [od.ASR_DESTINO, od.GEMINI_DESTINO]) and not od.montado("gemini", [od.ASR_DESTINO])
+     and od.montado("groq", [od.ASR_DESTINO]))
+caso("Pista común «Latiddo»", od.PISTA == "Latiddo")
+e = od.leer_oido(CB)
+caso("Lectura: sin bloque GeminiASR en el config, pero se puede elegir (lo añade el panel al guardar)",
+     not e["proveedores"]["gemini"]["existe"] and e["proveedores"]["gemini"]["se_crea"] and e["proveedores"]["gemini"]["url_ok"]
+     and not e["proveedores"]["groq"]["se_crea"])
+g1 = od.preparar(BASE, "nube", "gemini", "gemini-transcribe-1", FALSA_GEM)
+cg = yaml.safe_load(g1)
+caso("Nube Gemini con clave: añade GeminiASR EXACTO (plantilla + language es + caida_vosk)", cg["selected_module"]["ASR"] == "GeminiASR"
+     and cg["ASR"]["GeminiASR"] == {"type": "gemini", "base_url": g["url"], "model_name": "gemini-transcribe-1", "api_key": FALSA_GEM,
+                                    "output_dir": "tmp/", "language": "es", "caida_vosk": True}, cg["ASR"].get("GeminiASR"))
+dg = diff(BASE, g1)
+caso("…solo cambia selected_module.ASR y añade el bloque (con su comentario y las 2 líneas del panel)",
+     [l for l in dg if l.startswith("-")] == ["-  ASR: VoskASR"] and len(dg) == 2 + len(g["plantilla"]) + 2, dg)
+caso("…el resto del YAML idéntico (también los otros bloques ASR)", {k: v for k, v in cg.items() if k not in ("selected_module", "ASR")}
+     == {k: v for k, v in CB.items() if k not in ("selected_module", "ASR")} and all(cg["ASR"][k] == CB["ASR"][k] for k in CB["ASR"]))
+caso("…comentarios conservados (+1, el de la plantilla)", sum(1 for l in g1.split("\n") if l.lstrip().startswith("#"))
+     == sum(1 for l in BASE.split("\n") if l.lstrip().startswith("#")) + 1)
+caso("Idempotente: el bloque no se duplica", od.preparar(g1, "nube", "gemini", "gemini-transcribe-1", FALSA_GEM) == g1 and g1.count("  GeminiASR:") == 1)
+caso("Con el bloque ya creado: Local y vuelta a Gemini sin pegar la clave", od.preparar(od.preparar(g1, "local"), "nube", "gemini", "gemini-transcribe-1") == g1)
+caso("…y leer_oido lo ve (existe, clave guardada, modelo)", (lambda x: x["proveedor"] == "gemini" and x["modelo"] == "gemini-transcribe-1"
+     and x["proveedores"]["gemini"]["existe"] and x["proveedores"]["gemini"]["clave"]["configurada"])(od.leer_oido(cg)))
+BASEG = cb.preparar(BASE, "gemini", "gemini-3.5-flash-lite", FALSA_GLLM)
+eg = od.leer_oido(yaml.safe_load(BASEG))
+caso("Cerebro Gemini con clave => el oído Gemini la ofrece (sin valor)", eg["proveedores"]["gemini"]["clave_cerebro"]["configurada"]
+     and eg["proveedores"]["gemini"]["clave_cerebro"]["ultimos4"] == FALSA_GLLM[-4:] and sin_clave(json.dumps(eg)))
+g2 = od.preparar(BASEG, "nube", "gemini", "gemini-transcribe-1", None, True)
+caso("«La misma clave que el Cerebro»: copia la del bloque GeminiOpenAILLM al bloque nuevo", yaml.safe_load(g2)["ASR"]["GeminiASR"]["api_key"] == FALSA_GLLM
+     and od.leer_oido(yaml.safe_load(g2))["proveedores"]["gemini"]["misma_que_cerebro"])
+mal_extra = g1.replace("    output_dir: tmp/", "    output_dir: tmp/\n    extra: 1", 1)
+errs = {
+    "Gemini sin clave (ni tecleada ni guardada)": error_de(od.preparar, BASE, "nube", "gemini", "gemini-transcribe-1"),
+    "Gemini «la misma» sin Cerebro Gemini": error_de(od.preparar, BASE, "nube", "gemini", "gemini-transcribe-1", None, True),
+    "Gemini con un modelo fuera de la lista": error_de(od.preparar, BASE, "nube", "gemini", "gemini-3.5-flash", FALSA_GEM),
+    "bloque GeminiASR con URL cambiada a mano": error_de(od.preparar, g1.replace(g["url"], "https://evil.example/v1beta/models"), "nube", "gemini", "gemini-transcribe-1"),
+    "bloque GeminiASR con type openai": error_de(od.preparar, g1.replace("    type: gemini", "    type: openai"), "nube", "gemini", "gemini-transcribe-1"),
+    "bloque añadido con algo más que la plantilla": error_de(od.validar, BASE, mal_extra, "nube", "gemini", "gemini-transcribe-1", FALSA_GEM, True),
+}
+for k, v in errs.items():
+    caso(f"Rechaza: {k}", v is not None, v)
+caso("…ningún error lleva clave y «la misma» explica qué falta", sin_clave(json.dumps(errs, ensure_ascii=False))
+     and "Cerebro no tiene guardada una clave de Gemini" in (errs["Gemini «la misma» sin Cerebro Gemini"] or ""))
+
+print("H2. Paso 0 de Gemini (Google SIMULADO)")
+_web_cliente = httpx.AsyncClient
+httpx.AsyncClient = _orig  # aquí, cada caso con su transporte simulado (la web lo cambia por el suyo desde E)
+
+
+def falso_g(status=200, cuerpo=None, error=None):
+    def h(req):
+        PET.append(req)
+        if error:
+            raise error
+        return httpx.Response(status, json=cuerpo if cuerpo is not None else {"candidates": [{"content": {"parts": [
+            {"text": va.TEXTO_ESPERADO, "audioTranscription": {"text": va.TEXTO_ESPERADO}}]}, "finishReason": "STOP"}]})
+    return httpx.MockTransport(h)
+
+
+r = asyncio.run(va.validar("gemini", "gemini-transcribe-1", FALSA_GEM, falso_g()))
+q = PET[-1]
+j = json.loads(q.content)
+caso("Transcripción perfecta => OK con 100 % (texto sin duplicar)", r["ok"] and r["acierto"] == 1.0 and r["texto"] == va.TEXTO_ESPERADO, r)
+caso("POST a {url}/gemini-transcribe-1:generateContent con x-goog-api-key (sin Bearer ni clave en la URL)",
+     q.method == "POST" and str(q.url) == g["url"] + "/gemini-transcribe-1:generateContent" and q.headers.get("x-goog-api-key") == FALSA_GEM
+     and "authorization" not in q.headers and FALSA_GEM not in str(q.url) and q.headers.get("content-type") == "application/json")
+caso("El WAV EN LÍNEA (base64) con VERBATIM, es-ES y vocabulario [Latiddo]: igual que el robot",
+     base64.b64decode(j["contents"][0]["parts"][0]["inlineData"]["data"]) == va.AUDIO.read_bytes()
+     and j["contents"][0]["parts"][0]["inlineData"]["mimeType"] == "audio/wav"
+     and j["generationConfig"]["audioTranscriptionConfig"] == {"mode": "VERBATIM", "languageCodes": ["es-ES"], "customVocabulary": ["Latiddo"]}, j.get("generationConfig"))
+caso("Mide la latencia y no inventa límites de cuenta (Google no los da en cabeceras)", re.search(r"respuesta en \d+,\d\d s", r["pasos"][0]["detalle"])
+     and len(r["pasos"]) == 2, r["pasos"])
+mala = {"error": {"code": 400, "message": f"API key not valid. Please pass a valid API key. {FALSA_GEM}", "status": "INVALID_ARGUMENT",
+                  "details": [{"reason": "API_KEY_INVALID"}]}}
+r = asyncio.run(va.validar("gemini", "gemini-transcribe-1", FALSA_GEM, falso_g(400, mala)))
+caso("400 API_KEY_INVALID => «clave no válida», sin la clave aunque Google la repita", not r["ok"] and r["pasos"][0]["detalle"].startswith("clave no válida")
+     and sin_clave(json.dumps(r)), r)
+r = asyncio.run(va.validar("gemini", "gemini-transcribe-1", FALSA_GEM, falso_g(429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED",
+                                                                                                "message": "Resource has been exhausted"}})))
+caso("429 RESOURCE_EXHAUSTED => límite de uso", not r["ok"] and "límite" in r["pasos"][0]["detalle"], r["pasos"])
+r = asyncio.run(va.validar("gemini", "gemini-transcribe-1", FALSA_GEM, falso_g(cuerpo={"candidates": []})))
+caso("Respuesta vacía => NO pasa y dice que el robot pasaría a Vosk", not r["ok"] and "vacía" in r["pasos"][0]["detalle"] and "Vosk" in r["pasos"][0]["detalle"], r["pasos"])
+r = asyncio.run(va.validar("gemini", "gemini-transcribe-1", FALSA_GEM, falso_g(cuerpo={"promptFeedback": {"blockReason": "SAFETY"}})))
+caso("Respuesta bloqueada => NO pasa («bloqueado … SAFETY»)", not r["ok"] and "bloqueado" in r["pasos"][0]["detalle"] and "SAFETY" in r["pasos"][0]["detalle"])
+r = asyncio.run(va.validar("gemini", "gemini-transcribe-1", FALSA_GEM, falso_g(cuerpo={"candidates": [{"finishReason": "SAFETY"}]})))
+caso("Candidato sin texto con finishReason SAFETY => bloqueado", not r["ok"] and "SAFETY" in r["pasos"][0]["detalle"])
+r = asyncio.run(va.validar("gemini", "gemini-transcribe-1", FALSA_GEM, falso_g(cuerpo={"candidates": [{"content": {"parts": [{"text": "Put music to concentrate"}]}}]})))
+caso("Lo pasa a inglés => NO pasa", not r["ok"] and "hace falta al menos 80 %" in r["pasos"][1]["detalle"])
+r = asyncio.run(va.validar("gemini", "gemini-transcribe-1", FALSA_GEM, falso_g(cuerpo=["raro"])))
+caso("Respuesta rara => no pasa", not r["ok"])
+r = asyncio.run(va.validar("gemini", "gemini-transcribe-1", FALSA_GEM, falso_g(error=httpx.ConnectError("x"))))
+caso("Sin internet => «no se puede conectar»", not r["ok"] and "no se puede conectar" in r["pasos"][0]["detalle"])
+
+httpx.AsyncClient = _web_cliente
+
+print("H3. Aplicador: Gemini solo con [oido-gemini] montado")
+MONT_G = {"v": False}
+ap.docker_montajes = lambda: [ap.MUSICA_DESTINO, ap.TTS_DESTINO, od.ASR_DESTINO] + ([od.GEMINI_DESTINO] if MONT_G["v"] else [])
+CONF.write_text(BASEG, encoding="utf-8")
+os.chmod(CONF, 0o640)
+time.sleep(1.05)
+nr, n_copias = len(REINICIOS), len(copias())
+res = ap.aplicar_oido("nube", "gemini", "gemini-transcribe-1", FALSA_GEM)
+caso("Gemini SIN [oido-gemini] montado => rechazado sin escribir ni reiniciar", not res["ok"] and res["pasos"][0]["paso"] == "0. Proveedor [oido-gemini]"
+     and "data/asr_gemini.py" in res["pasos"][0]["detalle"] and CONF.read_text(encoding="utf-8") == BASEG and len(REINICIOS) == nr
+     and len(copias()) == n_copias, res)
+est = ap.oido_estado("tok-prueba")
+caso("/oido/estado: montados por proveedor (Gemini no; Groq y OpenAI sí)", est.get("montados") == {"groq": True, "openai": True, "gemini": False}, est)
+res = ap.aplicar_oido("nube", "groq", "whisper-large-v3-turbo", None, True)
+caso("…Groq sigue pudiéndose guardar (no necesita [oido-gemini])", res["ok"], res["pasos"])
+MONT_G["v"] = True
+time.sleep(1.05)
+res = ap.aplicar_oido("nube", "gemini", "gemini-transcribe-1", None, True)
+c = yaml.safe_load(CONF.read_text(encoding="utf-8"))
+caso("Con [oido-gemini] montado: guardado OK con la clave del Cerebro, bloque nuevo y paso 6", res["ok"] and c["selected_module"]["ASR"] == "GeminiASR"
+     and c["ASR"]["GeminiASR"]["api_key"] == FALSA_GLLM and c["ASR"]["GeminiASR"]["type"] == "gemini" and res["pasos"][-1]["ok"], res["pasos"])
+caso("…permisos 640 y respuesta y metadato sin claves", modo(CONF) == 0o640 and sin_clave(json.dumps(res))
+     and sin_clave(hi.ruta_meta(TMP / res["backup"]).read_text(encoding="utf-8")))
+caso("/oido/estado con todo montado", ap.oido_estado("tok-prueba").get("montados") == {"groq": True, "openai": True, "gemini": True})
+time.sleep(1.05)
+res = ap.aplicar_oido("local")
+caso("Volver a Local desde Gemini", res["ok"] and yaml.safe_load(CONF.read_text(encoding="utf-8"))["selected_module"]["ASR"] == "VoskASR")
+con_gem = next(n for n in reversed(copias()) if yaml.safe_load((TMP / n).read_text(encoding="utf-8"))["selected_module"]["ASR"] == "GeminiASR")
+MONT_G["v"] = False
+res = ap.restaurar(con_gem, True)
+caso("Restaurar una copia con Gemini SIN [oido-gemini] => rechazado", not res["ok"] and any(p["paso"] == "0. Oído" and "oido-gemini" in p["detalle"]
+                                                                                          for p in res["pasos"]), res["pasos"])
+MONT_G["v"] = True
+res = ap.restaurar(con_gem, True)
+caso("…con todo montado sí se restaura, sin claves en la respuesta", res["ok"] and sin_clave(json.dumps(res)), res["pasos"])
+
+print("H4. Web: tarjeta Oído con Gemini")
+MONT_W = {"gemini": False}
+web.estado_aplicador_oido = lambda timeout=3: {"parche_montado": True, "caidas": None,
+                                               "montados": {"groq": True, "openai": True, "gemini": MONT_W["gemini"]}}
+time.sleep(1.05)
+CONF.write_text(BASEG, encoding="utf-8")
+os.chmod(CONF, 0o640)
+h = cw.get("/", headers=AUT).text
+sg = h[h.index('id="sec-oido"'):h.index('id="sec-memoria"')]
+dg = datos_oido(h)
+caso("Opción «Gemini (Google) — Plan gratis» con «falta montar su proveedor» y la línea de estado", "Gemini (Google) — Plan gratis — falta montar su proveedor en el robot" in sg
+     and "Gemini no se puede guardar hasta montarlo" in sg, sg[:1500])
+caso("Textos: Nube con Gemini, idioma es-ES, pista Latiddo y cupo de la prueba", "Groq, OpenAI o Gemini" in sg and "es-ES" in sg and "Pista: «Latiddo»" in sg
+     and "1 de tus 300 frases del día" in sg)
+caso("Datos del JS: aviso del plan gratis (300 frases, EEE), montado=false y la clave del Cerebro Gemini sin valor",
+     "300 frases" in dg["proveedores"]["gemini"]["aviso"] and "EEE" in dg["proveedores"]["gemini"]["aviso"] and dg["proveedores"]["gemini"]["montado"] is False
+     and dg["proveedores"]["gemini"]["clave_cerebro"]["configurada"] and dg["proveedores"]["gemini"]["cerebro_nombre"] == "Gemini (Google)"
+     and sin_clave(json.dumps(dg)), dg["proveedores"]["gemini"])
+caso("…sin claves en la página", sin_clave(h))
+n_antes = len(PET)
+r = cw.post("/api/oido/aplicar", headers=JS, content=json.dumps({"modo": "nube", "proveedor": "gemini", "modelo": "gemini-transcribe-1", "misma_clave": True}))
+caso("Guardar Gemini sin [oido-gemini] montado => rechazado ANTES de gastar una prueba", not r.json()["ok"] and len(PET) == n_antes
+     and (r.json().get("pasos") or [{}])[0].get("paso") == "0. Proveedor [oido-gemini]" and CONF.read_text(encoding="utf-8") == BASEG, r.json())
+MONT_W["gemini"] = True
+r = cw.post("/api/oido/probar", headers=JS, content=json.dumps({"modo": "nube", "proveedor": "gemini", "modelo": "gemini-transcribe-1", "misma_clave": True}))
+caso("Probar Gemini con la clave del Cerebro => OK, con x-goog-api-key de esa clave", r.json().get("ok") and PET[-1].headers.get("x-goog-api-key") == FALSA_GLLM
+     and sin_clave(r.text), r.text[:400])
+time.sleep(1.05)
+nr = len(REINICIOS)
+r = cw.post("/api/oido/aplicar", headers=JS, content=json.dumps({"modo": "nube", "proveedor": "gemini", "modelo": "gemini-transcribe-1", "misma_clave": True}))
+d = r.json()
+caso("Guardar Gemini de punta a punta: prueba + pipeline + paso 6, bloque creado con la clave del Cerebro", d["ok"] and len(REINICIOS) == nr + 1
+     and d["oido"]["proveedor"] == "gemini" and yaml.safe_load(CONF.read_text(encoding="utf-8"))["ASR"]["GeminiASR"]["api_key"] == FALSA_GLLM
+     and sin_clave(r.text), d.get("pasos"))
+GEM_RESP["v"] = (200, {"candidates": []})
+r = cw.post("/api/oido/probar", headers=JS, content=json.dumps({"modo": "nube", "proveedor": "gemini", "modelo": "gemini-transcribe-1"}))
+caso("Probar con respuesta vacía => no pasa (con la clave guardada, sin mostrarla)", not r.json().get("ok") and sin_clave(r.text))
+GEM_RESP["v"] = (200, {"candidates": [{"content": {"parts": [{"text": va.TEXTO_ESPERADO}]}, "finishReason": "STOP"}]})
+time.sleep(1.05)
+r = cw.post("/api/oido/aplicar", headers=JS, content=json.dumps({"modo": "local"}))
+caso("Y vuelta a Local desde la web", r.json()["ok"] and yaml.safe_load(CONF.read_text(encoding="utf-8"))["selected_module"]["ASR"] == "VoskASR")
 
 print()
 print(f"RESULTADO: {N - len(FALLOS)}/{N} ok" + (f" · FALLOS: {FALLOS}" if FALLOS else ""))

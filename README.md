@@ -266,6 +266,17 @@ Dónde crear la clave, en la web oficial de cada proveedor:
 > **Groq, plan gratis, para el oído**: recomendado y funciona hoy. Elige Groq en la tarjeta **Oído**. Si Groq
 > falla o se pasa del límite, esa frase la entiende Vosk en local.
 
+En la tarjeta **Oído** también están **OpenAI** (de pago) y **Gemini** (Google):
+
+- **Gemini**: puede usar **la misma clave que el Cerebro** (casilla «Usar la misma clave que el Cerebro»). En el
+  plan gratis da unas **300 frases al día**; al pasarte, esa frase la oye Vosk. Google usa el audio para mejorar
+  sus productos y pueden revisarlo personas, **salvo en el EEE (España incluida), Suiza y el Reino Unido**, como
+  en el Cerebro. Medido el 14/12/2026: unos **0,66 s** por frase, frente a 0,38 s de Groq. El panel crea su
+  bloque en el config la primera vez que lo eliges.
+- **El nombre del robot**: el oído en la nube recibe la pista «Latiddo» (el `prompt` de Whisper en Groq y
+  OpenAI, el vocabulario propio en Gemini) para escribir bien su nombre. Si alguna vez aparece «Latiddo» en una
+  frase que no dijiste (puede pasar con ruido), pon `pista: ""` en el bloque del oído para quitarla.
+
 ### Un Ollama que ya tienes
 
 En la tarjeta **Cerebro**, elige **Ollama (tu equipo)**:
@@ -331,7 +342,7 @@ clave, el panel te pedirá que la pongas antes otra vez.
 | Parte | Dónde se hace | Qué sale de tu casa |
 |---|---|---|
 | **Cerebro** | ☁️ En el proveedor que elijas · 🏠 o en tu Ollama | Cada frase que dices (ya en texto), la conversación y la personalidad. Con Ollama, nada |
-| **Oído** | 🏠 En tu equipo con Vosk (por defecto) · ☁️ o en Groq si lo eliges | Con Groq, el audio de cada frase |
+| **Oído** | 🏠 En tu equipo con Vosk (por defecto) · ☁️ o en Groq, OpenAI o Gemini si lo eliges | Con la nube, el audio de cada frase |
 | **Voz** | 🏠 En tu equipo con Piper (por defecto) · ☁️ o en Microsoft si eliges EdgeTTS | Con EdgeTTS, el texto de cada respuesta |
 | **Memoria** | 🏠 En tu equipo (`datos/robot/`). Viene apagada | Nada más: el resumen lo hace el cerebro que ya elegiste. Solo sale a Mem0 si eliges el modo «Nube» |
 | **Música** | ☁️ La emisora que tú pongas | La petición del audio a esa emisora |
@@ -375,7 +386,7 @@ activarla en el panel de Latiddo.».
 | Síntoma | Solución |
 |---|---|
 | **El robot no se conecta** | **Mismo wifi**: el robot y el equipo tienen que estar en la misma red, no en la de invitados.<br><br>**La IP**: comprueba la del equipo con `hostname -I` y que coincide con la de la dirección OTA. Si ha cambiado, reserva la IP en el router (ver [Requisitos](#requisitos)).<br><br>**La dirección OTA, con la barra final**: ábrela desde el navegador del móvil, en la misma red. Si está bien, contesta «La dirección OTA funciona. El robot recibirá esta dirección de websocket: ws://&lt;IP&gt;:8000/xiaozhi/v1/». Si da 404, falta la barra.<br><br>**El cortafuegos**: los puertos **8000** y **8003** (o los que hayas elegido) tienen que llegar desde tu red. Con ufw, ábrelos solo para la red local, por ejemplo `sudo ufw allow from 192.168.0.0/16 to any port 8000,8003 proto tcp` (ajústalo a tu red). Docker suele publicar sus puertos por delante de ufw, así que normalmente ufw no es el problema. |
-| **No te entiende bien** | En la tarjeta **Oído**, elige **Groq** (plan gratis, con tu clave). El audio de cada frase irá a Groq. |
+| **No te entiende bien** | En la tarjeta **Oído**, elige **Groq** (plan gratis, con tu clave) o **Gemini** (con la misma clave que el Cerebro). El audio de cada frase irá a ese proveedor. |
 | **La voz tarda en salir** | En la tarjeta **Voz**, elige **EdgeTTS** (el texto irá a Microsoft), o usa un equipo con AVX2 (ver [Requisitos](#requisitos)). |
 | **Quieres deshacer un cambio** | En el panel, **Avanzado › Historial de cambios**: «Volver a esta versión» deshace ese guardado y los posteriores. Solo funciona con el robot libre (sin conversación y 60 s sin actividad). |
 | **Has perdido la contraseña del panel** | `bash setup.sh --nueva-clave-panel`: genera otra, la muestra una vez y deja de valer la que pusiste desde el panel. Ver [Cambiar la contraseña del panel](#cambiar-la-contraseña-del-panel). |
@@ -454,7 +465,7 @@ sudo rm -f /etc/systemd/system/ollama.service.d/latiddo.conf && sudo systemctl d
 ```bash
 docker compose build latiddo-panel
 bash panel/tests/correr_todas.sh          # panel: 17 baterías en contenedores desechables y sin red
-bash robot/pruebas/correr.sh              # robot: sin_cerebro, [limite], [oido], OTA en español y música apagada
+bash robot/pruebas/correr.sh              # robot: sin_cerebro, [limite], [oido], [oido-gemini], OTA en español y música apagada
 python3 herramientas/prueba_detectores.py # detectores de secretos del pre-commit: gitleaks (reglas de serie y propias) y comprobador
 ```
 

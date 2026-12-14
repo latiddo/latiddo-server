@@ -10,7 +10,8 @@ algunos de los suyos dentro del contenedor, montados uno a uno. Licencia de esta
 
 | Archivo | Sustituye a (dentro de la imagen) | Marca | Qué cambia |
 |---|---|---|---|
-| `asr_openai.py` | `core/providers/asr/openai.py` | `[oido]` | Oído en la nube (Groq, OpenAI): idioma fijo, tiempo máximo (8 s por defecto, `tiempo_maximo_s` entre 2 y 30) y, si la nube falla, esa misma frase la transcribe Vosk en local (`caida_vosk`). |
+| `asr_openai.py` | `core/providers/asr/openai.py` | `[oido]` | Oído en la nube (Groq, OpenAI): idioma fijo, tiempo máximo (8 s por defecto, `tiempo_maximo_s` entre 2 y 30) y, si la nube falla, esa misma frase la transcribe Vosk en local (`caida_vosk`). Manda la pista «Latiddo» (`prompt` de Whisper) para que escriba bien el nombre del robot; `pista: ""` la quita. |
+| `asr_gemini.py` | — (nuevo: `core/providers/asr/gemini.py`, `type: gemini`) | `[oido-gemini]` | Oído con Gemini (`gemini-transcribe-1`, modo VERBATIM, audio en línea, idioma `es-ES`, vocabulario propio con la pista). Hereda del parche `[oido]`: mismo tiempo máximo y misma caída a Vosk, también ante clave rechazada, límite de uso (429) o respuesta vacía o bloqueada. |
 | `openai.py` | `core/providers/llm/openai/openai.py` | `[limite]` | Si el cerebro responde 429 (límite de uso), el robot lo dice en voz en vez de quedarse callado. |
 | `plugin_executor.py` | `core/providers/tools/server_plugins/plugin_executor.py` | `[recorte]` | Sin funciones forzadas (calendario lunar y salida por intención): menos texto en cada petición al cerebro. |
 | `tts_base.py` | `core/providers/tts/base.py` | `[focus]` | Reproduce una emisora continua (`stream:<url>`) para la música de concentración, solo si la URL está en la lista blanca del config. |
@@ -27,7 +28,7 @@ Fuera de esta carpeta, y con la licencia del resto del repositorio:
 
 ## Diferencias con el original
 
-`diffs/` tiene, para cada parche salvo `get_weather.py` (reescrito entero), la diferencia con el archivo
+`diffs/` tiene, para cada parche salvo `get_weather.py` (reescrito entero) y `asr_gemini.py` (nuevo), la diferencia con el archivo
 original de la imagen fijada (generada al exportar). Para regenerar una a mano:
 
     IMG=$(sed -n 's/^ *image: *\(ghcr\.io\/xinnan-tech\/[^ ]*\).*$/\1/p' compose.yml)
@@ -35,4 +36,4 @@ original de la imagen fijada (generada al exportar). Para regenerar una a mano:
 
 ## Pruebas
 
-    bash robot/pruebas/correr.sh     # sin_cerebro, [limite], [ota-es] y música apagada, y [oido], en contenedores desechables
+    bash robot/pruebas/correr.sh     # sin_cerebro, [limite], [ota-es] y música apagada, [oido] y [oido-gemini], en contenedores desechables

@@ -414,7 +414,8 @@ def aplicar_musica(encendida, estilo, max_minutos, emisoras=None, simular_fallo_
 
 def aplicar_oido(modo, proveedor=None, modelo=None, clave=None, misma_clave=False, simular_fallo_verificacion=False,
                  caida_vosk=True) -> dict:
-    """Oido (ASR): Local (Vosk) o Nube. Nube solo con el parche [oido] montado. La clave nunca sale."""
+    """Oido (ASR): Local (Vosk) o Nube. Nube solo con lo que necesita su proveedor montado (parche [oido]; Gemini,
+    ademas, [oido-gemini]). La clave nunca sale."""
     try:
         cfg = yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}
         claves = [oido.clave_guardada(cfg, p) for p in oido.PROVEEDORES] + [oido.clave_cerebro(cfg, p) for p in oido.PROVEEDORES]
@@ -422,15 +423,15 @@ def aplicar_oido(modo, proveedor=None, modelo=None, clave=None, misma_clave=Fals
         claves = []
     claves = [clave] + [c for c in claves if c]
     if modo == "nube":
+        paso = "0. Proveedor [oido-gemini]" if proveedor in oido.PROVEEDORES and oido.tipo_de(proveedor) == "gemini" else "0. Parche [oido]"
         try:
-            montado = oido.ASR_DESTINO in docker_montajes()
+            montado = proveedor not in oido.PROVEEDORES or oido.montado(proveedor, docker_montajes())
         except Exception as exc:
-            return _tapar_todo({"ok": False, "pasos": [{"paso": "0. Parche [oido]", "ok": False,
+            return _tapar_todo({"ok": False, "pasos": [{"paso": paso, "ok": False,
                                 "detalle": f"no se ha podido comprobar si está montado ({type(exc).__name__}); no se ha guardado nada"}]}, *claves)
         if not montado:
-            return _tapar_todo({"ok": False, "pasos": [{"paso": "0. Parche [oido]", "ok": False, "detalle":
-                                "el robot aún no tiene montado el parche que fija el español (data/asr_openai.py): sin él "
-                                "la nube adivinaría el idioma. No se ha guardado nada"}]}, *claves)
+            return _tapar_todo({"ok": False, "pasos": [{"paso": paso, "ok": False, "detalle":
+                                oido.falta_montaje(proveedor) + ". No se ha guardado nada"}]}, *claves)
     res = _pipeline(lambda v: oido.preparar(v, modo, proveedor, modelo, clave, misma_clave, caida_vosk),
                     simular_fallo_verificacion=simular_fallo_verificacion, tarjeta="Oído")
     if res.get("ok"):
@@ -519,8 +520,10 @@ def restaurar(nombre, confirmar_claves=False) -> dict:
     except Exception as exc:
         return t(no("0. Cerebro", f"no se ha podido comprobar el proveedor sin_cerebro ({type(exc).__name__})"))
     try:
-        if oido.leer_oido(cfg_c)["modo"] == "nube" and oido.ASR_DESTINO not in docker_montajes():
-            return t(no("0. Oído", "la copia usa el oído en la nube, pero el parche [oido] no está montado en el robot"))
+        lo = oido.leer_oido(cfg_c)
+        if lo["modo"] == "nube" and not oido.montado(lo["proveedor"], docker_montajes()):
+            return t(no("0. Oído", "la copia usa el oído en la nube, pero " + ("el proveedor [oido-gemini] o el parche [oido]"
+                        if oido.tipo_de(lo["proveedor"]) == "gemini" else "el parche [oido]") + " no está montado en el robot"))
     except Exception as exc:
         return t(no("0. Oído", f"no se ha podido comprobar el parche del oído ({type(exc).__name__})"))
     distintas = historial.claves_distintas(cfg_a, cfg_c)
@@ -892,9 +895,11 @@ def oido_estado(x_latiddo_token: str = Header(default="")):
     _autorizar(x_latiddo_token)
     out = {}
     try:
-        out["parche_montado"] = oido.ASR_DESTINO in docker_montajes()
+        m = docker_montajes()
+        out["parche_montado"] = oido.ASR_DESTINO in m
+        out["montados"] = {pid: oido.montado(pid, m) for pid in oido.PROVEEDORES}
     except Exception as exc:
-        return {"parche_montado": None, "caidas": None, "error": type(exc).__name__}
+        return {"parche_montado": None, "montados": None, "caidas": None, "error": type(exc).__name__}
     try:
         out["caidas"] = caidas_hoy()
     except Exception as exc:

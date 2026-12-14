@@ -37,6 +37,7 @@ services:
       - ./datos/robot/openai.py:/opt/xiaozhi-esp32-server/core/providers/llm/openai/openai.py
       - ./datos/robot/plugin_executor.py:/opt/xiaozhi-esp32-server/core/providers/tools/server_plugins/plugin_executor.py
       - ./datos/robot/asr_openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py
+      - ./datos/robot/asr_gemini.py:/opt/xiaozhi-esp32-server/core/providers/asr/gemini.py
       - ./datos/robot/ota_handler.py:/opt/xiaozhi-esp32-server/core/api/ota_handler.py
       # proveedor «sin cerebro» (instalación nueva: contesta en voz que falta elegir cerebro)
       - ./robot/proveedores/sin_cerebro:/opt/xiaozhi-esp32-server/core/providers/llm/sin_cerebro:ro

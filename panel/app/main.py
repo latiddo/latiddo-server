@@ -842,8 +842,10 @@ def tarjeta_cerebro(cer: dict, url_ota_txt: str = "") -> str:
 def datos_oido_js(oid: dict) -> str:
     """Datos para el JS de la tarjeta Oído. SIN claves: solo configurada/ultimos4/longitud."""
     est = oid["estado"]
+    mont = oid.get("montados") or {}
     d = {"actual": est["modo"], "proveedor": est["proveedor"], "parche": oid.get("parche"),
          "proveedores": {pid: {"nombre": p["nombre"], "modelos": p["modelos"], "defecto": p["modelo_defecto"],
+                               "montado": mont.get(pid), "tipo": od.tipo_de(pid),
                                "plan_gratis": bool(p.get("plan_gratis")), "aviso": p.get("aviso", ""), "pais": p.get("pais", ""),
                                "nota": p.get("nota", ""),
                                "cerebro_nombre": cb.FUNCIONALES[p["cerebro"]]["nombre"] if p.get("cerebro") in cb.FUNCIONALES else "",
@@ -853,20 +855,25 @@ def datos_oido_js(oid: dict) -> str:
 
 
 def tarjeta_oido(oid: dict) -> str:
-    """Oído (ASR): Local (Vosk) / Nube (Groq, OpenAI). Mismo patrón seguro que Cerebro."""
-    est, parche, caidas = oid["estado"], oid.get("parche"), oid.get("caidas")
+    """Oído (ASR): Local (Vosk) / Nube (Groq, OpenAI, Gemini). Mismo patrón seguro que Cerebro."""
+    est, parche, caidas, mont = oid["estado"], oid.get("parche"), oid.get("caidas"), (oid.get("montados") or {})
     actual = est["modo"]
     parche_txt = {True: "<span class='bien'>montado en el robot ✔</span>",
                   False: "<span class='mal'>NO montado en el robot ✘ — Nube no se puede guardar hasta montarlo (Local sí)</span>"}.get(
         parche, "no se ha podido comprobar")
+    gemini_txt = {True: "<span class='bien'>montado en el robot ✔</span>",
+                  False: "<span class='mal'>NO montado en el robot ✘ — Gemini no se puede guardar hasta montarlo</span>"}.get(
+        mont.get("gemini"), "no se ha podido comprobar")
     opciones = []
     for pid, p in od.PROVEEDORES.items():
         info = est["proveedores"][pid]
         et = p["nombre"] + (" — actual" if pid == est["proveedor"] else "") + (" — Plan gratis" if p.get("plan_gratis") else " — de pago")
-        if not info["existe"]:
+        if not info["existe"] and not info.get("se_crea"):
             et += " — falta su bloque en el config"
         elif not info["url_ok"]:
             et += " — bloque con URL modificada a mano: no se usa"
+        elif mont.get(pid) is False and od.tipo_de(pid) != "openai":
+            et += " — falta montar su proveedor en el robot"
         attrs = (" selected" if pid == (est["proveedor"] or "groq") else "") + ("" if info["url_ok"] else " disabled")
         opciones.append(f'<option value="{E(pid)}"{attrs}>{E(et)}</option>')
 
@@ -881,7 +888,7 @@ def tarjeta_oido(oid: dict) -> str:
     <form id="oido" autocomplete="off">
       <fieldset class="modos"><legend>Dónde se pasa tu voz a texto</legend>
         {radio("local", f"<b>Local</b>&nbsp;· Vosk pequeño en este servidor <span class='mono'>({E(est['vosk']['modelo'])})</span> <span class='badge si'>por defecto</span>")}
-        {radio("nube", "<b>Nube</b>&nbsp;· Groq u OpenAI (Whisper / GPT Transcribe)")}
+        {radio("nube", "<b>Nube</b>&nbsp;· Groq, OpenAI o Gemini (Whisper / GPT Transcribe / Gemini Transcribe)")}
       </fieldset>{otro}
       <div class="info-modo" data-modo="local"><b>Local.</b> Sin internet: tu voz no sale de casa y no gasta cupo.
         <span class="ayuda">{E(od.LOCAL["referencia"])}</span></div>
@@ -893,7 +900,8 @@ def tarjeta_oido(oid: dict) -> str:
             <div class="aviso-plan" id="o-aviso" hidden><span class="badge">Plan gratis</span><span id="o-aviso-txt"></span></div></div>
           <div><label for="o-modelo">Modelo</label>
             <select id="o-modelo" name="modelo"></select>
-            <div class="ayuda">Idioma: <b>español, fijo</b> (<span class="mono">language: es</span>): no intenta adivinar otro.</div></div>
+            <div class="ayuda">Idioma: <b>español, fijo</b> (<span class="mono">language: es</span>; en Gemini, <span class="mono">es-ES</span>): no intenta adivinar otro.
+              Pista: «{E(od.PISTA)}», para que escriba bien el nombre del robot.</div></div>
         </div>
         <div class="avisos" style="margin:12px 0 0"><h2>Aviso de privacidad</h2><div id="o-privacidad"></div></div>
         <label for="o-clave">Clave de API</label>
@@ -907,10 +915,11 @@ def tarjeta_oido(oid: dict) -> str:
           transcribe Vosk en el robot (≈0,8 s) y la conversación sigue. Vosk queda cargado en memoria (≈100 MB de RAM).
           Caídas a Vosk: <b id="o-caidas">{E(texto_caidas(caidas))}</b>.</div>
         <div class="ayuda" style="margin-top:8px">{E(od.TEXTO_PARCHE)}: {parche_txt}</div>
+        <div class="ayuda">Proveedor [oido-gemini] del robot (solo para Gemini): {gemini_txt}</div>
         <script type="application/json" id="datos-oido">{datos_oido_js(oid)}</script>
         <div class="acciones"><button type="button" class="sec" id="o-probar">Probar oído</button>
           <span class="ayuda">Transcribe de verdad una frase grabada con Piper («{E(validacion_asr.TEXTO_ESPERADO)}»), la compara y mide
-            cuánto tarda. En Groq gasta 10 s de audio de tu cupo. No guarda ni reinicia.</span></div>
+            cuánto tarda. En Groq gasta 10 s de audio de tu cupo; en Gemini gratis, 1 de tus 300 frases del día. No guarda ni reinicia.</span></div>
         <div id="o-prueba" aria-live="polite"></div>
       </div>
       <div class="acciones"><button type="submit" class="aplicar" id="o-guardar">Guardar y aplicar</button>
@@ -2512,10 +2521,12 @@ def estado_aplicador_oido(timeout=3) -> dict:
             ca = d.get("caidas")
             ok = (isinstance(ca, dict) and isinstance(ca.get("hoy"), int)
                   and all(ca.get(k) is None or isinstance(ca.get(k), str) for k in ("ultima", "motivo")))
-            return {"parche_montado": d.get("parche_montado"),
+            mo = d.get("montados")
+            mo = {pid: mo[pid] for pid in od.PROVEEDORES if isinstance(mo, dict) and isinstance(mo.get(pid), bool)}
+            return {"parche_montado": d.get("parche_montado"), "montados": mo,
                     "caidas": {"hoy": ca["hoy"], "ultima": ca.get("ultima"), "motivo": (ca.get("motivo") or "")[:80] or None} if ok else None}
     except Exception:
-        return {"parche_montado": None, "caidas": None}
+        return {"parche_montado": None, "montados": {}, "caidas": None}
 
 
 def texto_caidas(ca) -> str:
@@ -2530,7 +2541,7 @@ def texto_caidas(ca) -> str:
 
 def datos_oido(cfg: dict) -> dict:
     ea = estado_aplicador_oido()
-    return {"estado": od.leer_oido(cfg), "parche": ea.get("parche_montado"), "caidas": ea.get("caidas")}
+    return {"estado": od.leer_oido(cfg), "parche": ea.get("parche_montado"), "caidas": ea.get("caidas"), "montados": ea.get("montados") or {}}
 
 
 def _claves_oido(cfg) -> list:
@@ -2553,7 +2564,7 @@ async def _peticion_oido(request: Request):
     usar = None
     if modo == "nube":
         b = od.bloque_de(cfg, proveedor)
-        if b is None or not od.url_ok(b, proveedor):
+        if (b is None and not od.PROVEEDORES[proveedor].get("plantilla")) or (b is not None and not od.url_ok(b, proveedor)):
             raise ErrorEdicion("El bloque de ese proveedor falta o apunta a una URL distinta de la oficial; el panel no lo usa.")
         usar = od.clave_a_usar(cfg, proveedor, tecleada, misma)
     elif not od.vosk_ok(cfg):
@@ -2611,11 +2622,12 @@ async def api_oido_aplicar(request: Request):
         return JSONResponse({"ok": False, "error": "Ya hay una prueba en curso."}, status_code=409)
     pasos = []
     if modo == "nube":
-        # antes de gastar una prueba: sin el parche [oido] el aplicador lo rechazaria igualmente
-        if (await asyncio.to_thread(estado_aplicador_oido))["parche_montado"] is False:
+        # antes de gastar una prueba: sin lo que necesita el proveedor montado, el aplicador lo rechazaria igualmente
+        ea = await asyncio.to_thread(estado_aplicador_oido)
+        if ea["parche_montado"] is False or (ea.get("montados") or {}).get(proveedor) is False:
             return JSONResponse({"ok": False, "pasos": [
-                {"paso": "0. Parche [oido]", "ok": False, "detalle": "el robot aún no tiene montado el parche que fija el español "
-                 "(data/asr_openai.py): sin él la nube adivinaría el idioma"},
+                {"paso": "0. Proveedor [oido-gemini]" if od.tipo_de(proveedor) == "gemini" else "0. Parche [oido]", "ok": False,
+                 "detalle": od.falta_montaje(proveedor)},
                 {"paso": "Resultado", "ok": False, "detalle": "no se ha guardado nada; el robot sigue como estaba"}]})
         # Paso 0: si falla, NO se llama al aplicador (no se escribe nada)
         async with _validando:

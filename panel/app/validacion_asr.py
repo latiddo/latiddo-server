@@ -1,13 +1,18 @@
 """Paso 0 del Oído (en la WEB, que es la que tiene internet): transcribe DE VERDAD un audio corto en español y lo
-compara con el texto esperado. Misma petición que hace el robot con el parche [oido]: POST multipart a la URL fija
-del catálogo con model, language=es (gpt-transcribe: languages[]=es) y el WAV 16 kHz mono que manda el robot.
+compara con el texto esperado. Misma petición que hace el robot:
+  - parche [oido] (Groq, OpenAI): POST multipart a la URL fija del catálogo con model, language=es (gpt-transcribe:
+    languages[]=es), prompt=<pista> y el WAV 16 kHz mono que manda el robot;
+  - proveedor [oido-gemini] (14/12/2026): POST JSON a {url}/{modelo}:generateContent con x-goog-api-key, el WAV en línea
+    (base64) y audioTranscriptionConfig {mode VERBATIM, languageCodes [es-ES], customVocabulary [pista]}.
 
 El audio (app/prueba_oido.wav, 3,6 s) se generó con Piper (voz es_ES-davefx-medium) el 11/12/2026 y se pasó a
-16 kHz mono como lo graba el robot. Groq cobra un mínimo de 10 s por petición: cada prueba gasta 10 s del cupo.
+16 kHz mono como lo graba el robot. Groq cobra un mínimo de 10 s por petición: cada prueba gasta 10 s del cupo. En Gemini gratis, 1 de las 300 frases del día.
 La clave nunca sale: todo texto devuelto pasa por cerebro.tapar().
 """
 
+import base64
 import difflib
+import json
 import re
 import time
 import unicodedata
@@ -25,6 +30,7 @@ DURACION_S = 3.6
 UMBRAL = 0.8            # palabras acertadas / palabras esperadas para dar la prueba por buena
 TIEMPO = httpx.Timeout(20.0, connect=5.0)   # igual que el parche [oido] del robot
 MODELOS_LANGUAGES = {"gpt-transcribe"}      # igual que el parche [oido]
+IDIOMAS_GEMINI = {"es": "es-ES"}            # igual que [oido-gemini]: el panel escribe «es», Gemini pide BCP-47
 
 
 def palabras(texto: str) -> list:
@@ -48,7 +54,39 @@ def _coma(x: float, d: int) -> str:
 
 
 def campos(proveedor: str, modelo: str) -> dict:
-    return {"model": modelo, ("languages[]" if modelo in MODELOS_LANGUAGES else "language"): oido.IDIOMA}
+    return {"model": modelo, ("languages[]" if modelo in MODELOS_LANGUAGES else "language"): oido.IDIOMA, "prompt": oido.PISTA}
+
+
+def cuerpo_gemini(datos: bytes) -> dict:
+    """El mismo JSON que envía el proveedor [oido-gemini] del robot."""
+    return {"contents": [{"role": "user", "parts": [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(datos).decode("ascii")}}]}],
+            "generationConfig": {"audioTranscriptionConfig": {"mode": "VERBATIM", "languageCodes": [IDIOMAS_GEMINI.get(oido.IDIOMA, oido.IDIOMA)],
+                                                              "customVocabulary": [oido.PISTA]}}}
+
+
+def texto_gemini(d):
+    """(texto, None) o (None, motivo) — mismas reglas que [oido-gemini]: vacía o bloqueada no vale."""
+    if not isinstance(d, dict):
+        return None, "respuesta del proveedor no válida (no es JSON con «candidates»)"
+    fb = d.get("promptFeedback")
+    if isinstance(fb, dict) and fb.get("blockReason"):
+        return None, f"Gemini ha bloqueado la respuesta ({fb['blockReason']})"
+    cands = d.get("candidates")
+    if not isinstance(cands, list) or not cands or not isinstance(cands[0], dict):
+        return None, "respuesta vacía de Gemini (sin texto): el robot pasaría esa frase a Vosk"
+    partes = (cands[0].get("content") or {}).get("parts") if isinstance(cands[0].get("content"), dict) else None
+    textos = []
+    for p in partes if isinstance(partes, list) else []:
+        if isinstance(p, dict):
+            t = (p.get("audioTranscription") or {}).get("text") if isinstance(p.get("audioTranscription"), dict) else None
+            t = t if isinstance(t, str) else p.get("text")
+            if isinstance(t, str) and t.strip():
+                textos.append(t.strip())
+    if not textos:
+        fin = str(cands[0].get("finishReason") or "")
+        return None, (f"Gemini ha bloqueado la respuesta ({fin})" if fin and fin != "STOP"
+                      else "respuesta vacía de Gemini (sin texto): el robot pasaría esa frase a Vosk")
+    return " ".join(textos), None
 
 
 def tipo_429(cuerpo: str) -> str:
@@ -73,10 +111,16 @@ async def transcribir(proveedor: str, modelo: str, clave: str, transport=None) -
     p = oido.PROVEEDORES[proveedor]
     datos = AUDIO.read_bytes()
     t0 = time.perf_counter()
+    gemini = oido.tipo_de(proveedor) == "gemini"
     try:
         async with httpx.AsyncClient(timeout=TIEMPO, transport=transport) as c:
-            r = await c.post(p["url"], headers={"Authorization": f"Bearer {clave}"}, data=campos(proveedor, modelo),
-                             files={"file": ("prueba.wav", datos, "audio/wav")})
+            if gemini:  # la clave en la cabecera, nunca en la URL
+                r = await c.post(f"{p['url'].rstrip('/')}/{modelo}:generateContent",
+                                 headers={"x-goog-api-key": clave, "Content-Type": "application/json"},
+                                 content=json.dumps(cuerpo_gemini(datos)))
+            else:
+                r = await c.post(p["url"], headers={"Authorization": f"Bearer {clave}"}, data=campos(proveedor, modelo),
+                                 files={"file": ("prueba.wav", datos, "audio/wav")})
     except httpx.TimeoutException:
         return {"ok": False, "detalle": f"{p['nombre']} no responde (más de {TIEMPO.read:.0f} s): el robot tampoco oiría"}
     except httpx.HTTPError as exc:
@@ -89,6 +133,14 @@ async def transcribir(proveedor: str, modelo: str, clave: str, transport=None) -
             det = {"dia": "límite gratis de HOY agotado", "minuto": "límite por minuto/hora: espera y vuelve a probar"}.get(
                 tipo_429(r.text), "límite de uso o saldo agotado") + (" — " + partes[1] if len(partes) == 2 else "")
         return {"ok": False, "status": r.status_code, "detalle": det, "latencia": lat}
+    if gemini:
+        try:
+            texto, motivo = texto_gemini(r.json())
+        except ValueError:
+            texto, motivo = None, "respuesta del proveedor no válida (no es JSON)"
+        if texto is None:
+            return {"ok": False, "detalle": motivo, "latencia": lat}
+        return {"ok": True, "texto": " ".join(texto.split())[:300], "latencia": lat, "cabeceras": {}}
     try:
         texto = str(r.json().get("text", ""))
     except (ValueError, AttributeError):

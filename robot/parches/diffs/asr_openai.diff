@@ -9,11 +9,11 @@
  from config.logger import setup_logging
  from typing import Optional, Tuple, List
  from core.providers.asr.dto.dto import InterfaceType
-@@ -10,61 +13,181 @@
+@@ -10,61 +13,196 @@
  TAG = __name__
  logger = setup_logging()
  
-+# [oido] Panel Latiddo 11/12/2026 (original: data/asr_openai.py.orig). Cuatro cambios, nada más:
++# [oido] Panel Latiddo 11/12/2026 (original: data/asr_openai.py.orig). Cinco cambios, nada más:
 +#  1) idioma fijo: si el bloque trae «language» (el panel escribe «es»), se envía al proveedor para que
 +#     no adivine otro idioma. gpt-transcribe (OpenAI) usa el campo «languages[]» en vez de «language».
 +#  2) tiempo máximo: sin él, una red colgada dejaba al robot esperando para siempre. Respuesta: 8 s por defecto
@@ -23,10 +23,15 @@
 +#     ESA MISMA frase se transcribe con Vosk local y la conversación sigue. «caida_vosk: false» en el bloque la
 +#     apaga (sin la línea: encendida). El modelo Vosk se carga UNA vez por proceso al arrancar (precargado; el
 +#     proveedor de nube se crea por conexión y todas comparten el mismo modelo). Log: «[oido] caida a Vosk: <motivo>».
++#  5) pista (14/12/2026): se envía «prompt: Latiddo» para que Whisper / GPT Transcribe escriban bien el nombre del
++#     robot. «pista: <texto>» en el bloque la cambia y «pista: ""» la quita (sin la línea: Latiddo). El proveedor
++#     de Gemini (asr_gemini.py, [oido-gemini]) usa la misma pista como vocabulario propio.
 +TIEMPO_CONEXION_S = 5   # [oido]
 +TIEMPO_RESPUESTA_S = 8   # [oido] por defecto; «tiempo_maximo_s» en el bloque lo cambia
 +TIEMPO_MIN_S, TIEMPO_MAX_S = 2, 30  # [oido] límites de «tiempo_maximo_s»
 +MODELOS_LANGUAGES = {"gpt-transcribe"}  # [oido] modelos que usan «languages[]»
++PISTA_DEF = "Latiddo"  # [oido] pista por defecto (nombre del robot)
++PISTA_MAX = 200  # [oido] caracteres como mucho (Whisper admite 224 tokens)
 +CAIDA_MODELO_DEF = "models/vosk/vosk-model-small-es-0.42"  # [oido] el mismo que usa VoskASR
 +_VOSK = {"modelo": None, "ruta": None, "no_disponible": None}  # [oido] compartido por todas las conexiones
 +_VOSK_CERROJO = threading.Lock()  # [oido]
@@ -74,6 +79,13 @@
 +    return " ".join(p for p in partes if p).strip()
 +
 +
++def _pista(v) -> Optional[str]:  # [oido] «pista» del bloque: sin valor = Latiddo; vacía = ninguna
++    if v is None:
++        return PISTA_DEF
++    t = " ".join(str(v).split())[:PISTA_MAX]
++    return t or None
++
++
 +def _tiempo(v) -> float:  # [oido] «tiempo_maximo_s» del bloque; sin valor o inválido: TIEMPO_RESPUESTA_S
 +    if v is None or isinstance(v, bool):
 +        return TIEMPO_RESPUESTA_S
@@ -114,6 +126,7 @@
 +        self.caida_vosk = _si(config.get("caida_vosk"))  # [oido]
 +        self.ruta_vosk = str(config.get("caida_vosk_modelo") or CAIDA_MODELO_DEF)  # [oido]
 +        self.tiempo_respuesta = _tiempo(config.get("tiempo_maximo_s"))  # [oido]
++        self.pista = _pista(config.get("pista"))  # [oido]
 +        if self.caida_vosk:  # [oido] precarga: la primera instancia (al arrancar) carga; las demás la reutilizan
 +            _vosk_modelo(self.ruta_vosk)
  
@@ -163,9 +176,7 @@
              data = {
                  "model": self.model
              }
-+            if self.language:  # [oido] idioma fijo
-+                data["languages[]" if self.model in MODELOS_LANGUAGES else "language"] = self.language
- 
+-
 -
 -            with open(file_path, "rb") as audio_file:  # 使用with语句确保文件关闭
 -                files = {
@@ -182,6 +193,11 @@
 -                logger.bind(tag=TAG).debug(
 -                    f"语音识别耗时: {time.time() - start_time:.3f}s | 结果: {response.text}"
 -                )
++            if self.language:  # [oido] idioma fijo
++                data["languages[]" if self.model in MODELOS_LANGUAGES else "language"] = self.language
++            if self.pista:  # [oido] nombre del robot bien escrito
++                data["prompt"] = self.pista
++
 +            start_time = time.time()
 +            try:  # [oido] cada fallo de la nube tiene su motivo (para el log y la caída a Vosk)
 +                response = await asyncio.to_thread(self._enviar, file_path, data, headers)

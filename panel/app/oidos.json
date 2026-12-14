@@ -1,7 +1,8 @@
 {
   "version": 1,
-  "nota": "Catalogo del OIDO (ASR) del Panel Latiddo. Lista blanca: el panel solo edita selected_module.ASR y, del bloque del proveedor de nube elegido, model_name, api_key y language (siempre «es»). La URL es FIJA. Comprobado en la documentacion oficial el 11/12/2026: Groq (console.groq.com/docs/speech-to-text y /rate-limits) y OpenAI (developers.openai.com/api/docs/guides/speech-to-text y /pricing). Necesita el parche [oido] del robot (data/asr_openai.py), que envia el idioma.",
+  "nota": "Catalogo del OIDO (ASR) del Panel Latiddo. Lista blanca: el panel solo edita selected_module.ASR y, del bloque del proveedor de nube elegido, model_name, api_key y language (siempre «es»). La URL es FIJA. Comprobado en la documentacion oficial el 11/12/2026: Groq (console.groq.com/docs/speech-to-text y /rate-limits) y OpenAI (developers.openai.com/api/docs/guides/speech-to-text y /pricing); Gemini el 14/12/2026 (ai.google.dev/gemini-api/docs/transcribe, /rate-limits, /pricing y /terms). «pista»: nombre del robot que se envía como prompt (Whisper, GPT Transcribe) o como vocabulario propio (Gemini) para que lo escriban bien. Necesita el parche [oido] del robot (data/asr_openai.py), que envia el idioma.",
   "idioma": "es",
+  "pista": "Latiddo",
   "local": {
     "id": "local",
     "nombre": "Vosk (local)",
@@ -40,6 +41,35 @@
       "aviso": "",
       "pais": "EE. UU.",
       "nota": "De pago, sin plan gratis. whisper-1 y gpt-4o-(mini-)transcribe se retiran el 26/02/2027: no se ofrecen."
+    },
+    {
+      "id": "gemini",
+      "nombre": "Gemini (Google)",
+      "bloque": "GeminiASR",
+      "tipo": "gemini",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models",
+      "cerebro": "gemini",
+      "modelo_defecto": "gemini-transcribe-1",
+      "modelos": [
+        ["gemini-transcribe-1", "Gemini Transcribe 1 — el modelo de transcripción de Google (≈0,003 $/min de pago)"]
+      ],
+      "plan_gratis": true,
+      "aviso": "Unas 300 frases al día gratis; al pasarte, esa frase la oye Vosk. Google usa el audio para mejorar sus productos y pueden revisarlo personas, salvo en el EEE (España incluida), Suiza y Reino Unido.",
+      "pais": "varios países",
+      "nota": "Con la misma clave que el Cerebro Gemini, el oído tiene su propio límite (Google lo cuenta por modelo). Medido el 14/12/2026: ≈0,66 s por frase.",
+      "montajes": [
+        "/opt/xiaozhi-esp32-server/core/providers/asr/openai.py",
+        "/opt/xiaozhi-esp32-server/core/providers/asr/gemini.py"
+      ],
+      "plantilla": [
+        "  GeminiASR:",
+        "    # Añadido por el Panel Latiddo (catálogo del oído): Gemini Transcribe por la API propia de Google, proveedor [oido-gemini] (data/asr_gemini.py)",
+        "    type: gemini",
+        "    base_url: https://generativelanguage.googleapis.com/v1beta/models",
+        "    model_name: gemini-transcribe-1",
+        "    api_key: \"\"",
+        "    output_dir: tmp/"
+      ]
     }
   ]
 }

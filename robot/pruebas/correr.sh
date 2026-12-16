@@ -3,6 +3,10 @@
 #   sin_cerebro  proveedor de una instalación nueva                     (--network none)
 #   limite       parche [limite] de openai.py (aviso ante un 429)       (--network none, proveedor simulado)
 #   ota_musica   parche [ota-es] (GET de la URL OTA en español) y música apagada (musica_apagada)  (--network none)
+#   sin_da       parches [sin-da] de openai.py (sin direct_answer ni ejemplos temporales) y [memfix] (la memoria no
+#                guarda los ejemplos temporales)                       (--network none, proveedor simulado)
+#   placa        parche [placa] de tts/base.py (texto de pantalla sin saltos ni markdown; la voz no cambia) y
+#                mensajes de la placa con y sin «source»                (--network none)
 #   oido         parche [oido] de asr/openai.py (idioma, tiempo máximo, caída a Vosk); necesita el modelo
 #                Vosk (datos/modelos/vosk, lo descarga setup.sh, u otra carpeta con VOSK_DIR=...)
 #   gemini       proveedor [oido-gemini] (asr/gemini.py, sobre el parche [oido]); servidor de Google falso; también Vosk
@@ -26,6 +30,7 @@ chmod 644 "$TMP/config.yaml"
 docker run --rm --entrypoint cat "$IMG" $O/core/providers/llm/openai/openai.py > "$TMP/openai.orig.py"
 docker run --rm --entrypoint cat "$IMG" $O/core/providers/asr/openai.py > "$TMP/asr_openai.orig.py"
 docker run --rm --entrypoint cat "$IMG" $O/core/api/ota_handler.py > "$TMP/ota_handler.orig.py"
+docker run --rm --entrypoint cat "$IMG" $O/core/providers/tts/base.py > "$TMP/tts_base.orig.py"
 mal=0
 correr() {  # nombre, argumentos de docker run…, script
   local n=$1; shift
@@ -43,6 +48,11 @@ correr limite --network none -v "$TMP/config.yaml:$O/data/.config.yaml:ro" \
 correr ota_musica --network none -v "$TMP/config.yaml:$O/data/.config.yaml:ro" \
   -v "$R/robot/parches/ota_handler.py:$O/core/api/ota_handler.py:ro" -v "$TMP/ota_handler.orig.py:/x/ota_handler.py.orig:ro" \
   -v "$R/robot/plugins/musica_foco.py:$O/plugins_func/functions/musica_foco.py:ro" -v "$T:/t:ro" "$IMG" -W ignore /t/prueba_ota_musica.py
+correr sin_da --network none -v "$TMP/config.yaml:$O/data/.config.yaml:ro" \
+  -v "$R/robot/parches/openai.py:$O/core/providers/llm/openai/openai.py:ro" -v "$TMP/openai.orig.py:/x/openai.py.orig:ro" \
+  -v "$R/robot/parches/mem_local_short.py:$O/core/providers/memory/mem_local_short/mem_local_short.py:ro" -v "$T:/t:ro" "$IMG" -W ignore /t/prueba_sin_da.py
+correr placa --network none -v "$TMP/config.yaml:$O/data/.config.yaml:ro" \
+  -v "$R/robot/parches/tts_base.py:$O/core/providers/tts/base.py:ro" -v "$TMP/tts_base.orig.py:/x/tts_base_antes.py:ro" -v "$T:/t:ro" "$IMG" -W ignore /t/prueba_placa.py
 V=${VOSK_DIR:-$R/datos/modelos/vosk}
 if [ -d "$V/vosk-model-small-es-0.42" ]; then
   correr oido --network none -v "$TMP/config.yaml:$O/data/.config.yaml:ro" -v "$V:$O/models/vosk:ro" -v "$R/panel/app/prueba_oido.wav:/frase.wav:ro" \

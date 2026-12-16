@@ -111,7 +111,7 @@
          all_memory = {}
          if os.path.exists(self.memory_path):
              with open(self.memory_path, "r", encoding="utf-8") as f:
-@@ -143,6 +118,11 @@
+@@ -143,8 +118,18 @@
          if self.llm is None:
              logger.bind(tag=TAG).error("LLM is not set for memory provider")
              return None
@@ -121,9 +121,17 @@
 +            logger.bind(tag=TAG).info("[memfix] sin cerebro elegido: no se guarda memoria")
 +            return None
  
-         if len(msgs) < 2:
+-        if len(msgs) < 2:
++        # [memfix] 16/12/2026: fuera los ejemplos temporales que mete el servidor (is_temporary: «给我讲个故事吧»…)
++        # y los mensajes sin texto (llamadas a herramientas, respuestas de herramienta): el resumen solo ve la
++        # conversación real. Antes, cada conexión guardaba «el usuario pidió un cuento».
++        msgs = [m for m in msgs if not getattr(m, "is_temporary", False)
++                and getattr(m, "role", None) in ("user", "assistant") and getattr(m, "content", None)]
++        if len(msgs) < 2 or not any(m.role == "user" for m in msgs):
              return None
-@@ -166,12 +146,12 @@
+ 
+         msgStr = ""
+@@ -166,12 +151,12 @@
              elif msg.role == "assistant":
                  msgStr += f"Assistant: {content}\n"
          if self.short_memory and len(self.short_memory) > 0:
@@ -138,7 +146,7 @@
  
          if self.save_to_file:
              try:
-@@ -179,7 +159,7 @@
+@@ -179,7 +164,7 @@
                      short_term_memory_prompt,
                      msgStr,
                      max_tokens=2000,

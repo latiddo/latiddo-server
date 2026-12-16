@@ -36,6 +36,37 @@ from core.providers.tts.dto.dto import (
 TAG = __name__
 logger = setup_logging()
 
+# [placa] Panel Latiddo 16/12/2026: el texto que se ENSEÑA en la placa (y de ahí en Telegram y en el portal) iba tal
+# cual lo escribe el modelo: con saltos de línea (la placa los quita sin dejar espacio: «catetos.Con») y con markdown
+# (**negrita**). Aquí solo se limpia ese texto de pantalla; lo que se HABLA sigue pasando por MarkdownCleaner como de
+# serie. Cada salto de línea (o varios) pasa a ser un espacio; fuera **, *, #, ` (los títulos «# », los «* » de
+# lista pasan a «- »). Un * suelto solo se quita si toca texto por UN lado (marca de cursiva: «*hola*»); con texto o
+# espacio a los DOS lados se conserva: a*b, 3*4, a * b, 5 * a (16/12/2026).
+_PLACA_CODIGO = re.compile(r"```[A-Za-z0-9_+-]*")  # [placa] la valla ``` y su etiqueta (```python)
+_PLACA_TITULO = re.compile(r"^[ \t]*#{1,6}[ \t]+", re.MULTILINE)  # [placa] «## Título» al principio de línea
+_PLACA_VINETA = re.compile(r"^([ \t]*)\*[ \t]+", re.MULTILINE)  # [placa] «* elemento» -> «- elemento»
+_PLACA_NEGRITA = re.compile(r"\*{2,}")  # [placa] ** / *** (negrita), aunque el par quede partido entre trozos
+_PLACA_POR = re.compile(r"(?<=[\w²³)])\*(?=[\w(])")  # [placa] a*b, 3*4, x²*y: texto a los dos lados, se conserva
+_PLACA_CURSIVA = re.compile(  # [placa] * que toca texto por un solo lado: «*hola», «adiós*» (cursiva, aunque quede partida)
+    r"(?:(?<=^)|(?<=[\s(«\"'¿¡]))\*(?=\S)|(?<=\S)\*(?=$|[\s.,;:!?)»\"'])")
+_PLACA_SALTOS = re.compile(r"[ \t]*(?:\r\n|\r|\n)[ \t\r\n]*")  # [placa] salto(s) de línea con sus espacios
+_PLACA_ESPACIOS = re.compile(r"[ \t]{2,}")  # [placa]
+
+
+def texto_placa(texto):  # [placa]
+    """El texto para la pantalla de la placa: sin saltos de línea ni markdown (**, *, #, `)."""
+    if not texto or not isinstance(texto, str):
+        return texto
+    t = _PLACA_CODIGO.sub("", texto).replace("`", "")
+    t = _PLACA_TITULO.sub("", t)
+    t = _PLACA_VINETA.sub(r"\1- ", t)
+    t = _PLACA_NEGRITA.sub("", t)
+    t = _PLACA_POR.sub("\x00", t)  # [placa] se aparta mientras se quitan las cursivas
+    t = _PLACA_CURSIVA.sub("", t).replace("\x00", "*")
+    t = _PLACA_SALTOS.sub(" ", t)
+    t = _PLACA_ESPACIOS.sub(" ", t)
+    return t.strip()
+
 # [focus] Musica de concentracion: radio en directo por la rama "stream:<url>" de ContentType.FILE.
 # La URL solo se acepta si esta en plugins.musica_foco.urls (lista blanca del .config.yaml).
 FOCUS_STREAM_PREFIX = "stream:"
@@ -141,7 +172,7 @@ class TTSProviderBase(ABC):
 
     def to_tts_stream(self, text, opus_handler: Callable[[bytes], None] = None) -> None:
         # 保留原始文本用于显示/上报
-        original_text = text
+        original_text = texto_placa(text)  # [placa] lo que se enseña, limpio
         text = MarkdownCleaner.clean_markdown(text)
         # 使用正则一次性替换，避免重复遍历和部分匹配问题
         if self._correct_words_pattern:
@@ -211,7 +242,7 @@ class TTSProviderBase(ABC):
     
     def to_tts(self, text):
         # 保留原始文本用于日志/显示
-        original_text = text
+        original_text = texto_placa(text)  # [placa] lo que se enseña, limpio
         text = MarkdownCleaner.clean_markdown(text)
         if self._correct_words_pattern:
             text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)

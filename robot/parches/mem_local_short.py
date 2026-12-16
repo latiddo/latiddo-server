@@ -124,7 +124,12 @@ class MemoryProvider(MemoryProviderBase):
             logger.bind(tag=TAG).info("[memfix] sin cerebro elegido: no se guarda memoria")
             return None
 
-        if len(msgs) < 2:
+        # [memfix] 16/12/2026: fuera los ejemplos temporales que mete el servidor (is_temporary: «给我讲个故事吧»…)
+        # y los mensajes sin texto (llamadas a herramientas, respuestas de herramienta): el resumen solo ve la
+        # conversación real. Antes, cada conexión guardaba «el usuario pidió un cuento».
+        msgs = [m for m in msgs if not getattr(m, "is_temporary", False)
+                and getattr(m, "role", None) in ("user", "assistant") and getattr(m, "content", None)]
+        if len(msgs) < 2 or not any(m.role == "user" for m in msgs):
             return None
 
         msgStr = ""

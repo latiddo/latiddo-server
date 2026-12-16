@@ -5,6 +5,12 @@
 #   - un 429 se reintenta UNA vez como mucho, y solo si el proveedor pide esperar <= 10 s (el resto de
 #     errores conserva los reintentos de serie del SDK). El resumen de memoria (response_no_stream)
 #     nunca recibe el aviso: ahí el 429 se propaga como antes.
+# [sin-da] Panel Latiddo 16/12/2026: el servidor añade a cada petición con herramientas la herramienta virtual
+#   «direct_answer» (pensada para modelos pequeños) y unos ejemplos temporales (ids «fewshot_*», entre ellos
+#   «给我讲个故事吧»). Con Claude salían respuestas DOBLES: texto normal + la misma respuesta dentro de direct_answer,
+#   que además llega con palabras pegadas (connection.py recorta cada trozo con rstrip). Aquí, antes de llamar al
+#   modelo, se quitan direct_answer y esos ejemplos: el modelo contesta en texto normal (el camino que el servidor
+#   ya usa tras ejecutar una herramienta). «direct_answer: true» en el bloque del LLM lo deja como de serie.
 # Original intacto al lado: openai.py.orig. Vuelta atrás: quitar el montaje en docker-compose.yml y recrear.
 import json
 import re
@@ -39,6 +45,63 @@ THINKING_DISABLED_MODEL_EXCLUSIONS = {
 MENSAJE_LIMITE_DIA = "He llegado al límite gratis de hoy, prueba más tarde."  # [limite]
 MENSAJE_LIMITE_MINUTO = "Espera un minuto y vuelve a preguntarme."  # [limite]
 ESPERA_MAX_REINTENTO_429 = 10  # [limite] segundos
+DIRECT_ANSWER = "direct_answer"  # [sin-da]
+PREFIJO_FEWSHOT = "fewshot_"  # [sin-da] ids de las llamadas de ejemplo que mete connection.py
+
+
+def _si(v) -> bool:  # [sin-da] true/yes/sí/1 del YAML
+    return v is True or str(v).strip().lower() in ("true", "yes", "si", "sí", "1", "on")
+
+
+def _id_llamada(tc):  # [sin-da]
+    return tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None)
+
+
+def _textos_llamada(tc) -> set:  # [sin-da] valores de texto de los argumentos (p. ej. say_goodbye)
+    fn = tc.get("function") if isinstance(tc, dict) else getattr(tc, "function", None)
+    args = fn.get("arguments") if isinstance(fn, dict) else getattr(fn, "arguments", None)
+    try:
+        datos = json.loads(args or "{}")
+    except (TypeError, ValueError):
+        return set()
+    return {v for v in datos.values() if isinstance(v, str)} if isinstance(datos, dict) else set()
+
+
+def sin_direct_answer(functions):  # [sin-da]
+    """Las herramientas sin direct_answer; None si no queda ninguna."""
+    if not functions:
+        return functions
+    quedan = [f for f in functions if ((f or {}).get("function") or {}).get("name") != DIRECT_ANSWER]
+    return quedan or None
+
+
+def sin_fewshot(dialogue):  # [sin-da]
+    """El diálogo sin los ejemplos temporales del servidor: la llamada de ejemplo (id fewshot_*), su respuesta de
+    herramienta, el mensaje de usuario justo anterior y, si la sigue, la frase del asistente que repite su argumento
+    («再见，下次再聊~»). Todo lo demás, igual y en el mismo orden."""
+    quitar = set()
+    for i, m in enumerate(dialogue):
+        if m.get("role") != "assistant" or not m.get("tool_calls"):
+            continue
+        ids = [_id_llamada(tc) for tc in m["tool_calls"]]
+        if not ids or not all(isinstance(x, str) and x.startswith(PREFIJO_FEWSHOT) for x in ids):
+            continue
+        quitar.add(i)
+        if i > 0 and dialogue[i - 1].get("role") == "user":
+            quitar.add(i - 1)
+        textos = set().union(*(_textos_llamada(tc) for tc in m["tool_calls"]))
+        j = i + 1
+        while j < len(dialogue) and dialogue[j].get("role") == "tool" and str(dialogue[j].get("tool_call_id", "")) in ids:
+            quitar.add(j)
+            j += 1
+        if j < len(dialogue) and dialogue[j].get("role") == "assistant" and not dialogue[j].get("tool_calls") \
+                and dialogue[j].get("content") in textos:
+            quitar.add(j)
+    # respuestas de herramienta de ejemplo sueltas (por si el orden cambia)
+    for i, m in enumerate(dialogue):
+        if m.get("role") == "tool" and str(m.get("tool_call_id", "")).startswith(PREFIJO_FEWSHOT):
+            quitar.add(i)
+    return [m for i, m in enumerate(dialogue) if i not in quitar]
 
 
 def _normalizar(texto: str) -> str:  # [limite]
@@ -82,6 +145,7 @@ class LLMProvider(LLMProviderBase):
         # 可选实例级思考强度: off/disabled/none/disable | low/medium/high | 空/其他=按域名默认
         self.thinking_mode = str(config.get("thinking") or "").strip().lower()
         self.api_key = config.get("api_key")
+        self.quitar_direct_answer = not _si(config.get("direct_answer"))  # [sin-da]
         if "base_url" in config:
             self.base_url = config.get("base_url")
         else:
@@ -235,13 +299,17 @@ class LLMProvider(LLMProviderBase):
 
     def response_with_functions(self, session_id, dialogue, functions=None, **kwargs):
         dialogue = self.normalize_dialogue(dialogue)
+        if getattr(self, "quitar_direct_answer", True):  # [sin-da]
+            functions = sin_direct_answer(functions)
+            dialogue = sin_fewshot(dialogue)
 
         request_params = {
             "model": self.model_name,
             "messages": dialogue,
             "stream": True,
-            "tools": functions,
         }
+        if functions:  # [sin-da] sin herramientas, ni la clave (como en response)
+            request_params["tools"] = functions
 
         optional_params = {
             "max_tokens": kwargs.get("max_tokens", self.max_tokens),

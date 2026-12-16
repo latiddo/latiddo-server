@@ -61,6 +61,10 @@ Abre el panel de Latiddo para elegirlo.». Lo eliges en el panel (ver «Primer u
 **Cualquier dispositivo con el firmware oficial de xiaozhi** ([78/xiaozhi-esp32](https://github.com/78/xiaozhi-esp32))
 que se configure por wifi desde el navegador. No hace falta el firmware de Latiddo.
 
+Con el [firmware de Latiddo](https://github.com/latiddo/latiddo-asistente-ia): requiere placa ESP32-S3 con PSRAM
+(8 MB), como la Waveshare ESP32-S3-LCD-1.54 (chip ESP32-S3R8) o la DIY con ESP32-S3 N16R8. Ojo: la Waveshare
+ESP32-C6-LCD-1.54, casi igual por fuera, no sirve. Sin PSRAM, ese firmware no arranca.
+
 Lo que hace falta es el campo **«URL OTA personalizada»** del portal wifi del robot. Según el código oficial:
 
 - existe desde la versión **1.6.2** (mayo de 2025);
@@ -327,6 +331,14 @@ modesto, pero avisa: **sin GPU (o sin AVX2) irá lento y puede fallar con las he
 tarda más de 30 s, avisa de que el robot tardará demasiado en contestar y no es usable para conversar, y solo lo
 guarda si lo confirmas. Si el modelo no admite herramientas, no se guarda.
 
+> [!NOTE]
+> El robot no usa la herramienta interna `direct_answer` del servidor original (parche `[sin-da]`, ver
+> `robot/parches/PARCHES.md`): con modelos grandes, la respuesta salía dos veces y con palabras pegadas. Esa
+> herramienta se pensó para modelos pequeños que lanzan herramientas sin que se lo pidas. Si te pasa con tu
+> modelo de Ollama (pone música o cambia el volumen sin motivo), puedes devolverla: añade `direct_answer: true` al
+> bloque `OllamaOpenAILLM` de `datos/robot/.config.yaml` y reinicia el robot. El panel conserva esa línea. Con ella
+> vuelve el fallo del original: a veces salen palabras pegadas.
+
 ### Quitar una clave
 
 En las tarjetas **Cerebro**, **Oído** y **Memoria** (Mem0), «Quitar clave» borra la clave guardada, después de
@@ -465,7 +477,7 @@ sudo rm -f /etc/systemd/system/ollama.service.d/latiddo.conf && sudo systemctl d
 ```bash
 docker compose build latiddo-panel
 bash panel/tests/correr_todas.sh          # panel: 17 baterías en contenedores desechables y sin red
-bash robot/pruebas/correr.sh              # robot: sin_cerebro, [limite], [oido], [oido-gemini], OTA en español y música apagada
+bash robot/pruebas/correr.sh              # robot: sin_cerebro, [limite], [sin-da], [memfix], [placa], [oido], [oido-gemini], OTA en español y música apagada
 python3 herramientas/prueba_detectores.py # detectores de secretos del pre-commit: gitleaks (reglas de serie y propias) y comprobador
 ```
 
